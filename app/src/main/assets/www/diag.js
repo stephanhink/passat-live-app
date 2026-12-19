@@ -4,6 +4,7 @@ import { Kw1281Connection, Kw1281Error } from "./kw1281.js";
 import { decodeAny } from "./formeln.js";
 
 const ACK = 0x09, NAK = 0x0a, FAULTS_READ = 0x07, FAULTS_CLEAR = 0x05, FAULTS_RESP = 0xfc;
+const BASIC = 0x28, BASIC_RESP = 0xf4, RAW_RESP = 0x02;
 const ADAPT_READ = 0x21, ADAPT_TEST = 0x22, ADAPT_SAVE = 0x2a, ADAPT_RESP = 0xe6, GROUP = 0x29, GROUP_RESP = 0xe7;
 
 // Typische Steuergeräte im Passat B5/3BG
@@ -119,6 +120,16 @@ export class Diag {
     const c = await this.open(addr);
     const r = await c.transact(GROUP, [group]);
     if (r.title !== GROUP_RESP) return null;
+    const out = [];
+    for (let i = 0; i + 2 < r.data.length; i += 3) out.push(decodeAny(r.data[i], r.data[i + 1], r.data[i + 2]));
+    return out;
+  }
+
+  /** Grundeinstellung (VCDS Funktion 04): muss wiederholt gesendet werden, solange sie laufen soll. */
+  async basicSetting(addr, group) {
+    const c = await this.open(addr);
+    const r = await c.transact(BASIC, [group]);
+    if (r.title !== BASIC_RESP && r.title !== GROUP_RESP) return r.title === RAW_RESP ? [] : null;
     const out = [];
     for (let i = 0; i + 2 < r.data.length; i += 3) out.push(decodeAny(r.data[i], r.data[i + 1], r.data[i + 2]));
     return out;

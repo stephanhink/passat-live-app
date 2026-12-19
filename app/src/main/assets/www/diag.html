@@ -57,6 +57,15 @@
 
   <div id="panel"></div>
 
+  <h2>Klimaanlage</h2>
+  <div class="card warn">
+    <div class="t">Klimaklappen kalibrieren (Grundeinstellung)</div>
+    <div class="s">Climatronic, Adresse 08, Grundeinstellung Gruppe 000. Alle Stellmotoren fahren einmal von Anschlag zu Anschlag und lernen ihre Endlagen neu. Dauert etwa 1 Minute. Zündung an, Gebläse darf laufen. Danach wird der Fehlerspeicher neu gelesen.</div>
+    <div class="row"><button class="primary" id="btnKlima">Kalibrierung starten</button></div>
+    <div class="mw" id="klimaVals"></div>
+    <div class="s" id="klimaInfo"></div>
+  </div>
+
   <h2>Service</h2>
   <div class="card warn">
     <div class="t">Service-Intervall zurücksetzen</div>
@@ -313,6 +322,31 @@ async function stopLive() {
   for (let i = 0; i < 40 && live; i++) await new Promise(r => setTimeout(r, 50));
   live = null;
 }
+
+// ------------------------------------------------------------ Grundeinstellung Klimaklappen
+$("btnKlima").onclick = () => run("Kalibriere Klimaklappen", async dg => {
+  const addr = 0x08, secs = 60;
+  let group = 0, vals = await dg.basicSetting(addr, group).catch(() => null);
+  if (vals == null) { group = 1; vals = await dg.basicSetting(addr, group); }
+  if (vals == null) throw new Error("Klima-Steuergerät nimmt die Grundeinstellung nicht an");
+  const t0 = Date.now();
+  while (Date.now() - t0 < secs * 1000) {
+    const left = Math.ceil(secs - (Date.now() - t0) / 1000);
+    banner("yellow", `Kalibrierung läuft … ${left} s`, `Grundeinstellung 08, Gruppe ${String(group).padStart(3, "0")}`);
+    $("klimaVals").innerHTML = (vals ?? []).map((v, i) => `<div><div class="n">Feld ${i + 1}</div><div class="v">${esc(v.text)}<small>${esc(v.unit)}</small></div></div>`).join("");
+    await new Promise(r => setTimeout(r, 300));
+    vals = await dg.basicSetting(addr, group);
+  }
+  await dg.close(); // Grundeinstellung beenden
+  await new Promise(r => setTimeout(r, 1500));
+  const list = await dg.readFaults(addr);
+  recordFaults(addr, dg.ident(), list, "nach Grundeinstellung");
+  const info = found.get(addr) ?? { ident: dg.ident() }; info.faults = list; found.set(addr, info); renderModules();
+  $("klimaInfo").textContent = list.length
+    ? `Noch ${list.length} Fehler gespeichert. Tipp: Fehler löschen, Zündung aus und an, dann erneut lesen. Kommen sie wieder, ist ein Stellmotor oder seine Leitung defekt.`
+    : "Kalibrierung fertig, keine Fehler mehr gespeichert.";
+  banner(list.length ? "yellow" : "green", "Kalibrierung beendet", list.length ? `${list.length} Fehler noch gespeichert` : "Keine Fehler");
+});
 
 // ------------------------------------------------------------ Service-Intervall (Kombi, Kanal 02)
 $("btnSvcRead").onclick = () => run("Lese Service-Kanal", async dg => {
