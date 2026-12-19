@@ -1,0 +1,138 @@
+// Diagnose für den Passat 3BG über KW1281: Steuergeräte suchen, Fehlerspeicher lesen/löschen,
+// Messwertblöcke frei wählen, Service-Intervall zurücksetzen.
+import { Kw1281Connection, Kw1281Error } from "./kw1281.js";
+import { decodeAny } from "./formeln.js";
+
+const ACK = 0x09, NAK = 0x0a, FAULTS_READ = 0x07, FAULTS_CLEAR = 0x05, FAULTS_RESP = 0xfc;
+const ADAPT_READ = 0x21, ADAPT_TEST = 0x22, ADAPT_SAVE = 0x2a, ADAPT_RESP = 0xe6, GROUP = 0x29, GROUP_RESP = 0xe7;
+
+// Typische Steuergeräte im Passat B5/3BG
+export const MODULES = [
+  { addr: 0x01, name: "Motorelektronik", bauds: [9600, 9600] },
+  { addr: 0x02, name: "Getriebeelektronik" },
+  { addr: 0x03, name: "ABS / Bremsen" },
+  { addr: 0x08, name: "Klima / Heizung" },
+  { addr: 0x15, name: "Airbag" },
+  { addr: 0x16, name: "Lenkradelektronik" },
+  { addr: 0x17, name: "Kombiinstrument" },
+  { addr: 0x25, name: "Wegfahrsperre" },
+  { addr: 0x35, name: "Zentralverriegelung" },
+  { addr: 0x45, name: "Innenraumüberwachung" },
+  { addr: 0x46, name: "Komfortsystem" },
+  { addr: 0x55, name: "Leuchtweitenregelung" },
+  { addr: 0x56, name: "Radio" },
+  { addr: 0x37, name: "Navigation" },
+  { addr: 0x77, name: "Telefon" },
+];
+export const moduleName = a => MODULES.find(m => m.addr === a)?.name ?? "Steuergerät";
+export const hex2 = a => a.toString(16).toUpperCase().padStart(2, "0");
+
+let texts = null;
+async function loadTexts() {
+  if (!texts) texts = await (await fetch("fehlertexte.json")).json();
+  return texts;
+}
+
+/** Kennung aus den Rohblöcken: Teilenummer, Bezeichnung, Codierung, Betriebsnummer (WSC). */
+export function parseIdent(blocks) {
+  const str = d => String.fromCharCode(...d.map(b => b & 0x7f)).replace(/[\x00-\x1f]/g, " ").trim();
+  const out = { partNumber: "", component: "", coding: null, wsc: null };
+  if (blocks[0]) out.partNumber = str(blocks[0]);
+  out.component = [blocks[1], blocks[2]].filter(Boolean).map(str).join(" ").replace(/\s+/g, " ").trim();
+  const c = blocks[3];
+  if (c && c.length === 5) {
+    out.coding = ((c[1] << 8) | c[2]) >> 1;
+    out.wsc = ((c[2] & 1) << 16) | (c[3] << 8) | c[4];
+  }
+  return out;
+}
+
+/** Fehlercode lesbar machen (VAG-5-stellig oder OBD P/C/B/U). */
+export async function describeFault(code, status) {
+  const t = await loadTexts();
+  const sporadic = (status & 0x80) !== 0;
+  const elab = t.e[status & 0x7f] ?? `Fehlerart ${status & 0x7f}`;
+  let label = String(code).padStart(5, "0"), text = t.k[code];
+  if (code >= 0x4000 && code <= 0x7fff) {
+    const cat = "PCBU"[(code >> 12) - 4];
+    const catCode = ((code >> 8) & 0xf) >> 2;
+    const rest = code - (((((code >> 12) & 0xf) << 4) | (catCode << 2)) << 8);
+    if (rest <= 999) {
+      const obd = `${cat}${catCode}${String(rest).padStart(3, "0")}`;
+      label = `${obd} (${String(code).padStart(5, "0")})`;
+      const key = parseInt(obd.slice(1), 16) | (((code >> 12) & 0xf) - 4) << 14;
+      text = t.o[key] ?? text;
+    }
+  }
+  return { code, label, text: text ?? "Unbekannter Fehler", elab, sporadic };
+}
+
+export class Diag {
+  constructor(port, log = () => {}) { this.port = port; this.log = log; this.conn = null; this.addr = null; }
+
+  async open(addr) {
+    if (this.conn && this.addr === addr && this.conn.connected) return this.conn;
+    await this.close();
+    const m = MODULES.find(x => x.addr === addr);
+    const conn = new Kw1281Connection(this.port, { log: this.log });
+    await conn.connect(addr, m?.bauds ?? [10400, 9600]);
+    this.conn = conn; this.addr = addr;
+    return conn;
+  }
+
+  async close() {
+    if (this.conn) { try { await this.conn.disconnect(); } catch { /* egal */ } }
+    this.conn = null; this.addr = null;
+  }
+
+  ident() { return parseIdent(this.conn?.idBlocks ?? []); }
+
+  async readFaults(addr) {
+    const c = await this.open(addr);
+    let r = await c.transact(FAULTS_READ);
+    const raw = [];
+    while (r.title === FAULTS_RESP) {
+      for (let i = 0; i + 2 < r.data.length; i += 3) raw.push([(r.data[i] << 8) | r.data[i + 1], r.data[i + 2]]);
+      r = await c.transact(ACK);
+    }
+    if (r.title !== ACK) throw new Kw1281Error("Unerwartete Antwort beim Fehlerlesen");
+    const list = raw.filter(([code, st]) => !(code === 0xffff && st === 0x88));
+    return Promise.all(list.map(([code, st]) => describeFault(code, st)));
+  }
+
+  async clearFaults(addr) {
+    const c = await this.open(addr);
+    let r = await c.transact(FAULTS_CLEAR);
+    while (r.title === FAULTS_RESP) r = await c.transact(ACK); // manche Geräte schicken die Liste mit
+    if (r.title !== ACK) throw new Kw1281Error("Löschen nicht bestätigt");
+  }
+
+  async readGroup(addr, group) {
+    const c = await this.open(addr);
+    const r = await c.transact(GROUP, [group]);
+    if (r.title !== GROUP_RESP) return null;
+    const out = [];
+    for (let i = 0; i + 2 < r.data.length; i += 3) out.push(decodeAny(r.data[i], r.data[i + 1], r.data[i + 2]));
+    return out;
+  }
+
+  async keepAlive() { if (this.conn?.connected) await this.conn.keepAlive(); }
+
+  async readAdaptation(addr, channel) {
+    const c = await this.open(addr);
+    const r = await c.transact(ADAPT_READ, [channel]);
+    if (r.title !== ADAPT_RESP) throw new Kw1281Error("Kanal nicht lesbar");
+    return (r.data[1] << 8) | r.data[2];
+  }
+
+  /** Anpassung schreiben: erst testen, dann speichern (wie VCDS). */
+  async adapt(addr, channel, value) {
+    const c = await this.open(addr);
+    const hi = (value >> 8) & 0xff, lo = value & 0xff;
+    const t = await c.transact(ADAPT_TEST, [channel, hi, lo]);
+    if (t.title !== ADAPT_RESP) throw new Kw1281Error("Testwert abgelehnt");
+    const wsc = this.ident().wsc ?? 0;
+    const s = await c.transact(ADAPT_SAVE, [channel, hi, lo, (wsc >> 16) & 1, (wsc >> 8) & 0xff, wsc & 0xff]);
+    if (s.title !== ADAPT_RESP && s.title !== ACK) throw new Kw1281Error("Speichern nicht bestätigt");
+  }
+}

@@ -61,6 +61,7 @@
   <div class="controls">
     <button id="btnCsv" disabled>Fahrt als CSV speichern</button>
     <button id="btnDemo">Demo</button>
+    <button id="btnDiag">Diagnose</button>
   </div>
   <div class="controls">
     <button id="btnClear" disabled>Neue Fahrt (Daten löschen)</button>
@@ -282,6 +283,12 @@ $("btnCsv").onclick = () => {
   a.href = URL.createObjectURL(new Blob([csvText()], { type: "text/csv" }));
   a.download = "Handy-Messung_" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".csv";
   a.click();
+};
+$("btnDiag").onclick = async () => {
+  if (poller) { onEvent("Diagnose geöffnet", ""); poller.stop(); for (let i = 0; i < 60 && poller; i++) await new Promise(r => setTimeout(r, 100)); }
+  autoSave();
+  try { await port?.release?.(); } catch { /* egal */ }
+  location.href = "diag.html";
 };
 let clearArmed = null;
 $("btnClear").onclick = () => {

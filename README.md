@@ -18,3 +18,14 @@ USB-Schnittstelle von Android an.
 Jeder Push auf `main` baut über GitHub Actions eine APK und legt sie unter *Releases* ab.
 Für Updates ohne Deinstallation braucht es einen festen Signierschlüssel in den Repository-Secrets
 `KEYSTORE_B64` und `KEYSTORE_PASSWORD`. Fehlen sie, wird bei jedem Build ein neuer Schlüssel erzeugt.
+
+## Diagnose (Seite „Diagnose“)
+- Steuergeräte suchen: Teilenummer, Bezeichnung, Codierung, Betriebsnummer und Anzahl der Fehler.
+- Fehlerspeicher lesen und löschen (mit Klartexten, VAG- und OBD-Codes).
+- Messwertblöcke 0–255 jedes Steuergeräts live ansehen.
+- Service-Intervall zurücksetzen (Kombi, Anpassungskanal 02 → 0, mit Sicherheitsabfrage).
+
+## Lizenz und Quellen
+Fehlertexte, Fehlerarten und Messwertformeln stammen aus
+[KLineKWP1281Lib](https://github.com/domnulvlad/KLineKWP1281Lib) von domnulvlad (GPL-3.0).
+Deshalb steht auch diese App unter der GPL-3.0 (siehe `LICENSE.md`).

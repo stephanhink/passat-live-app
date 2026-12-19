@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<title>Passat Diagnose</title>
+<style>
+  :root { --bg:#0d0f12; --tile:#171a1f; --line:#2a2f37; --text:#f2f4f7; --muted:#8b93a1;
+    --green:#2fbf71; --yellow:#f2c230; --red:#ef4b4b; --blue:#4aa3ff; --grey:#5b6270; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui, "Segoe UI", sans-serif; font-variant-numeric:tabular-nums; }
+  body { padding: 2.5vw; padding-top: max(2.5vw, env(safe-area-inset-top)); font-size:4vw; }
+  #banner { border-radius:3vw; padding:2.5vw 3.5vw; background:var(--grey); color:#000; margin-bottom:2.5vw; }
+  #banner .big { font-size:5.5vw; font-weight:800; }
+  #banner .sub { font-size:3.4vw; font-weight:600; }
+  h2 { font-size:4.6vw; margin:4vw 0 2vw; }
+  .card { background:var(--tile); border-radius:3vw; padding:3vw; margin-bottom:2.5vw; border-left:2vw solid var(--grey); }
+  .card.ok { border-left-color:var(--green); } .card.bad { border-left-color:var(--red); } .card.warn { border-left-color:var(--yellow); }
+  .card .t { font-weight:800; font-size:4.4vw; }
+  .card .s { color:var(--muted); font-size:3.4vw; margin-top:1vw; word-break:break-word; }
+  .row { display:flex; gap:2vw; margin-top:2.5vw; flex-wrap:wrap; }
+  button, select, input { font-size:4vw; font-weight:700; padding:3vw; border-radius:3vw; border:0; background:#2a2f37; color:var(--text); }
+  button { flex:1; }
+  button.primary { background:var(--green); color:#000; }
+  button.danger { background:var(--red); color:#000; }
+  button:disabled { opacity:.4; }
+  select, input { flex:1; min-width:0; }
+  .fault { border-top:1px solid var(--line); padding:2vw 0; }
+  .fault b { color:var(--yellow); }
+  .mw { display:grid; grid-template-columns:1fr 1fr; gap:2.5vw; margin-top:2.5vw; }
+  .mw div { background:#0f1216; border-radius:2.5vw; padding:2.5vw; }
+  .mw .n { color:var(--muted); font-size:3.2vw; }
+  .mw .v { font-size:7vw; font-weight:800; }
+  .mw .v small { font-size:3.6vw; color:var(--muted); margin-left:.3em; }
+  #log { margin-top:3vw; font-size:2.8vw; color:var(--muted); white-space:pre-wrap; max-height:25vh; overflow:auto; }
+  .hint { color:var(--muted); font-size:3.2vw; margin-top:2vw; }
+  @media (min-width: 800px) { body { max-width: 760px; margin: 0 auto; font-size:18px; }
+    #banner .big { font-size:32px; } #banner .sub, .card .s, .mw .n, .hint, #log { font-size:16px; }
+    h2 { font-size:24px; } .card .t { font-size:20px; } .mw .v { font-size:36px; } button, select, input { font-size:18px; padding:12px; } }
+</style>
+</head>
+<body>
+  <div id="banner"><div class="big" id="bBig">Diagnose</div><div class="sub" id="bSub">Zündung an, KKL-Kabel steckt. Motor darf laufen.</div></div>
+  <div class="row">
+    <button id="btnBack">Zurück zum Dashboard</button>
+    <button class="primary" id="btnScan">Steuergeräte suchen</button>
+  </div>
+
+  <h2>Steuergeräte</h2>
+  <div class="row">
+    <select id="selModule"></select>
+    <button id="btnOpen" style="flex:0 0 auto">Öffnen</button>
+  </div>
+  <div class="hint">Suchen prüft alle üblichen Adressen (dauert 1 bis 2 Minuten). Mit „Öffnen“ gehst du direkt zu einem Steuergerät.</div>
+  <div id="modules"></div>
+
+  <div id="panel"></div>
+
+  <h2>Service</h2>
+  <div class="card warn">
+    <div class="t">Service-Intervall zurücksetzen</div>
+    <div class="s">Setzt die Ölwechsel-/Inspektionsanzeige im Tacho zurück (Kombi, Anpassungskanal 02 auf 0). Nur nach erledigtem Service benutzen.</div>
+    <div class="row"><button id="btnSvcRead">Aktuellen Wert lesen</button><button class="danger" id="btnSvcReset">Zurücksetzen</button></div>
+    <div class="s" id="svcInfo"></div>
+  </div>
+
+  <div id="log"></div>
+
+<script type="module">
+import { FtdiPort } from "./ftdi.js";
+import { NativePort, isApp } from "./native-port.js";
+import { Diag, MODULES, moduleName, hex2 } from "./diag.js";
+
+const APP = isApp();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function log(s) { const el = $("log"); el.textContent = (new Date().toLocaleTimeString("de-DE") + "  " + s + "\n" + el.textContent).slice(0, 6000); }
+function banner(color, big, sub) {
+  $("banner").style.background = { green: "var(--green)", red: "var(--red)", grey: "var(--grey)", yellow: "var(--yellow)" }[color];
+  $("bBig").textContent = big; $("bSub").textContent = sub ?? "";
+}
+
+let diag = null, busy = false, live = null, ka = null;
+const found = new Map(); // addr -> {ident, faults}
+
+for (const m of MODULES) { const o = document.createElement("option"); o.value = m.addr; o.textContent = `${hex2(m.addr)} – ${m.name}`; $("selModule").append(o); }
+
+async function getDiag() {
+  if (diag) return diag;
+  let port;
+  if (APP) port = (await NativePort.known()) ?? (await NativePort.request());
+  else {
+    if (!("usb" in navigator)) throw new Error("Kein WebUSB – bitte Chrome auf Android");
+    port = (await FtdiPort.known()) ?? (await FtdiPort.request());
+  }
+  port.log = log;
+  diag = new Diag(port, log);
+  return diag;
+}
+
+// Nur eine Aktion gleichzeitig über die K-Leitung
+async function run(label, fn) {
+  if (busy) return;
+  await stopLive();
+  busy = true; setButtons();
+  if (ka) await ka;
+  banner("grey", label, "Bitte warten …");
+  try { await fn(await getDiag()); }
+  catch (e) { banner("red", "Fehler", e.message); log("Fehler: " + e.message); }
+  finally { busy = false; setButtons(); }
+}
+function setButtons() { document.querySelectorAll("button:not(#btnBack)").forEach(b => { if (!b.dataset.live) b.disabled = busy; }); }
+
+function renderModules() {
+  const el = $("modules"); el.innerHTML = "";
+  for (const [addr, info] of [...found.entries()].sort((a, b) => a[0] - b[0])) {
+    const n = info.faults?.length;
+    const cls = n == null ? "" : n ? "bad" : "ok";
+    const id = info.ident;
+    const d = document.createElement("div"); d.className = "card " + cls;
+    d.innerHTML = `<div class="t">${hex2(addr)} – ${esc(moduleName(addr))}${n == null ? "" : n ? ` · ${n} Fehler` : " · keine Fehler"}</div>
+      <div class="s">${esc(id.partNumber)} ${esc(id.component)}<br>${id.coding != null ? `Codierung ${String(id.coding).padStart(5, "0")} · Betriebsnr. ${String(id.wsc).padStart(5, "0")}` : "keine Codierung gemeldet"}</div>
+      <div class="row"><button data-a="faults">Fehler lesen</button><button data-a="clear" class="danger">Fehler löschen</button><button data-a="mw">Messwerte</button></div>`;
+    d.querySelector('[data-a="faults"]').onclick = () => showFaults(addr);
+    d.querySelector('[data-a="clear"]').onclick = e => clearFaults(addr, e.target);
+    d.querySelector('[data-a="mw"]').onclick = () => showMw(addr);
+    el.append(d);
+  }
+  setButtons();
+}
+
+async function probe(dg, addr) {
+  await dg.open(addr);
+  const ident = dg.ident();
+  let faults = null;
+  try { faults = await dg.readFaults(addr); } catch (e) { log(`${hex2(addr)}: Fehlerspeicher nicht lesbar (${e.message})`); }
+  found.set(addr, { ident, faults });
+  renderModules();
+  return faults;
+}
+
+$("btnScan").onclick = () => run("Suche Steuergeräte", async dg => {
+  let i = 0, n = 0;
+  for (const m of MODULES) {
+    i++;
+    banner("grey", `Suche ${i}/${MODULES.length}`, `${hex2(m.addr)} – ${m.name}`);
+    try { await probe(dg, m.addr); n++; log(`${hex2(m.addr)} ${m.name}: gefunden`); }
+    catch (e) { log(`${hex2(m.addr)} ${m.name}: antwortet nicht`); }
+    await dg.close();
+  }
+  const errs = [...found.values()].reduce((s, v) => s + (v.faults?.length ?? 0), 0);
+  banner(errs ? "yellow" : "green", `${n} Steuergeräte gefunden`, errs ? `${errs} Fehler gespeichert – auf „Fehler lesen“ tippen` : "Keine Fehler gespeichert");
+});
+
+$("btnOpen").onclick = () => { const a = Number($("selModule").value); run(`Verbinde ${hex2(a)}`, async dg => {
+  await probe(dg, a); banner("green", `${hex2(a)} – ${moduleName(a)} verbunden`, "");
+}); };
+
+async function showFaults(addr) {
+  await run(`Fehler ${hex2(addr)}`, async dg => {
+    const list = await dg.readFaults(addr);
+    const info = found.get(addr) ?? { ident: dg.ident() }; info.faults = list; found.set(addr, info); renderModules();
+    $("panel").innerHTML = `<h2>Fehlerspeicher ${hex2(addr)} – ${esc(moduleName(addr))}</h2><div class="card ${list.length ? "bad" : "ok"}">` +
+      (list.length ? list.map(f => `<div class="fault"><b>${esc(f.label)}</b> ${esc(f.text)}<br><span class="s">${esc(f.elab)}${f.sporadic ? " · sporadisch" : ""}</span></div>`).join("")
+                   : `<div class="t">Keine Fehler gespeichert</div>`) + `</div>`;
+    banner(list.length ? "yellow" : "green", list.length ? `${list.length} Fehler` : "Keine Fehler", `${hex2(addr)} – ${moduleName(addr)}`);
+    $("panel").scrollIntoView({ behavior: "smooth" });
+  });
+}
+
+function clearFaults(addr, btn) {
+  if (!btn.dataset.armed) {
+    btn.dataset.armed = "1"; btn.textContent = "Wirklich löschen?";
+    setTimeout(() => { delete btn.dataset.armed; btn.textContent = "Fehler löschen"; }, 4000);
+    return;
+  }
+  run(`Lösche Fehler ${hex2(addr)}`, async dg => {
+    await dg.clearFaults(addr);
+    log(`${hex2(addr)}: Fehlerspeicher gelöscht`);
+    await showFaultsInner(dg, addr);
+  });
+}
+async function showFaultsInner(dg, addr) {
+  const list = await dg.readFaults(addr);
+  const info = found.get(addr) ?? { ident: dg.ident() }; info.faults = list; found.set(addr, info); renderModules();
+  banner(list.length ? "yellow" : "green", list.length ? `Gelöscht, aber ${list.length} Fehler wieder da` : "Fehlerspeicher gelöscht",
+    list.length ? "Diese Fehler sind noch aktiv" : `${hex2(addr)} – ${moduleName(addr)}`);
+}
+
+// ------------------------------------------------------------ Messwerte frei wählen
+let mwAddr = null, mwGroup = 1;
+function showMw(addr) {
+  mwAddr = addr; mwGroup = 1;
+  $("panel").innerHTML = `<h2>Messwerte ${hex2(addr)} – ${esc(moduleName(addr))}</h2>
+    <div class="card"><div class="row"><button id="mwPrev" data-live="1" style="flex:0 0 18vw">−</button>
+      <input id="mwGroup" type="number" min="0" max="255" value="1" inputmode="numeric">
+      <button id="mwNext" data-live="1" style="flex:0 0 18vw">+</button></div>
+      <div class="mw" id="mwVals"></div>
+      <div class="row"><button class="primary" id="mwStart" data-live="1">Start</button><button id="mwStop" data-live="1">Stopp</button></div>
+      <div class="hint">Gruppe 0 bis 255. Was in welcher Gruppe steht, hängt vom Steuergerät ab.</div></div>`;
+  $("mwPrev").onclick = () => setGroup(mwGroup - 1);
+  $("mwNext").onclick = () => setGroup(mwGroup + 1);
+  $("mwGroup").onchange = e => setGroup(Number(e.target.value));
+  $("mwStart").onclick = startLive;
+  $("mwStop").onclick = stopLive;
+  $("panel").scrollIntoView({ behavior: "smooth" });
+}
+function setGroup(g) { mwGroup = Math.max(0, Math.min(255, g | 0)); $("mwGroup").value = mwGroup; if (!live) startLive(); }
+
+async function startLive() {
+  if (live || busy) return;
+  const dg = await getDiag().catch(e => { banner("red", "Fehler", e.message); return null; });
+  if (!dg) return;
+  live = { stop: false };
+  const me = live;
+  if (ka) await ka;
+  banner("grey", `Messwerte ${hex2(mwAddr)}`, "Verbinde …");
+  try {
+    while (!me.stop) {
+      const g = mwGroup;
+      const vals = await dg.readGroup(mwAddr, g);
+      if (me.stop) break;
+      banner("green", `Gruppe ${String(g).padStart(3, "0")}`, `${hex2(mwAddr)} – ${moduleName(mwAddr)}`);
+      $("mwVals").innerHTML = vals && vals.length
+        ? vals.map((v, i) => `<div><div class="n">Feld ${i + 1}</div><div class="v">${esc(v.text)}<small>${esc(v.unit)}</small></div></div>`).join("")
+        : `<div><div class="n">Gruppe ${g}</div><div class="v" style="font-size:4vw">nicht vorhanden</div></div>`;
+      await new Promise(r => setTimeout(r, 150));
+    }
+  } catch (e) { banner("red", "Messwerte abgebrochen", e.message); log("Messwerte: " + e.message); await dg.close(); }
+  if (live === me) live = null;
+}
+async function stopLive() {
+  if (!live) return;
+  live.stop = true;
+  for (let i = 0; i < 40 && live; i++) await new Promise(r => setTimeout(r, 50));
+  live = null;
+}
+
+// ------------------------------------------------------------ Service-Intervall (Kombi, Kanal 02)
+$("btnSvcRead").onclick = () => run("Lese Service-Kanal", async dg => {
+  const v = await dg.readAdaptation(0x17, 2);
+  $("svcInfo").textContent = `Kanal 02 steht auf ${v}.`;
+  banner("green", "Kanal 02 gelesen", `Wert ${v}`);
+});
+let svcArmed = null;
+$("btnSvcReset").onclick = () => {
+  const b = $("btnSvcReset");
+  if (!svcArmed) {
+    b.textContent = "Wirklich zurücksetzen?";
+    svcArmed = setTimeout(() => { svcArmed = null; b.textContent = "Zurücksetzen"; }, 5000);
+    return;
+  }
+  clearTimeout(svcArmed); svcArmed = null; b.textContent = "Zurücksetzen";
+  run("Setze Service zurück", async dg => {
+    await dg.adapt(0x17, 2, 0);
+    const v = await dg.readAdaptation(0x17, 2);
+    $("svcInfo").textContent = `Erledigt. Kanal 02 steht jetzt auf ${v}. Zündung aus und wieder an, dann prüfen.`;
+    banner("green", "Service zurückgesetzt", "Zündung aus und wieder an");
+    log("Service-Intervall zurückgesetzt");
+  });
+};
+
+$("btnBack").onclick = async () => { await stopLive(); if (diag) await diag.close(); location.href = "index.html"; };
+setInterval(() => { if (!busy && !live && !ka && diag?.conn?.connected) ka = diag.keepAlive().catch(() => diag.close()).finally(() => { ka = null; }); }, 800);
+</script>
+</body>
+</html>

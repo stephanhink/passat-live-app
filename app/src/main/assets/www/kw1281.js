@@ -49,7 +49,7 @@ export class Kw1281Connection {
   }
 
   async #connectOnce(address, baud) {
-    this.connected = false; this.identification = []; this.address = address; this.baud = baud;
+    this.connected = false; this.identification = []; this.idBlocks = []; this.address = address; this.baud = baud;
     this.log(`Öffne K-Leitung mit ${baud} Baud, reize Adresse ${hex(address)} …`);
     await this.port.open(baud);
     await this.port.setBreak(false);
@@ -77,6 +77,7 @@ export class Kw1281Connection {
 
     let block = await this.receiveBlock();
     while (block.title === ASCII) {
+      this.idBlocks.push(block.data); // Rohdaten für Diagnose (Teilenummer, Codierung)
       const t = String.fromCharCode(...block.data.map(b => b & 0x7f)).replace(/[\x00-\x1f]/g, " ").trim();
       if (t) this.identification.push(t);
       await this.sendBlock(ACK);
