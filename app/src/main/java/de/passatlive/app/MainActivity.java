@@ -66,6 +66,13 @@ public class MainActivity extends Activity {
         web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.addJavascriptInterface(bridge, "PassatNative");
         setContentView(web);
+        // Nach einem Update alten Zwischenspeicher der Seiten verwerfen
+        try {
+            long ver = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+            android.content.SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
+            if (sp.getLong("ver", -1) != ver) { web.clearCache(true); sp.edit().putLong("ver", ver).apply(); }
+        } catch (Exception ignored) { }
+        web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.loadUrl(START_URL);
 
         IntentFilter f = new IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED);
