@@ -68,6 +68,7 @@
   <h2>Fehlerverlauf</h2>
   <div class="card">
     <div class="s">Jede Fehlerabfrage wird hier mit Datum gespeichert, auch direkt vor dem Löschen. In der App liegt der Verlauf zusätzlich als Datei unter Download/Passat/Passat_Fehlerprotokoll.txt.</div>
+    <div class="row"><button class="primary" id="btnHistClaude">An Claude zur Analyse senden</button></div>
     <div class="row"><button id="btnHistShare">Teilen (WhatsApp, Mail …)</button><button id="btnHistSave">Als Datei speichern</button></div>
     <div class="row"><button id="btnHistClear" class="danger">Verlauf löschen</button></div>
     <div id="hist"></div>
@@ -240,6 +241,14 @@ $("btnHistShare").onclick = async () => {
   if (APP) window.PassatNative.shareText("Fehlerprotokoll Passat", text);
   else if (navigator.share) { try { await navigator.share({ title: "Fehlerprotokoll Passat", text }); } catch { /* abgebrochen */ } }
   else { await navigator.clipboard?.writeText(text); banner("green", "Kopiert", "Text liegt in der Zwischenablage"); }
+};
+$("btnHistClaude").onclick = async () => {
+  const h = loadHist(); if (!h.length) { banner("yellow", "Noch keine Fehler gespeichert", "Erst Fehler lesen"); return; }
+  const text = "Bitte analysiere diese Fehlerspeicher-Einträge meines VW Passat 3BG (Baujahr 2003, 1.9 TDI 101 PS, Motor AVD, fährt mit HVO100). " +
+    "Erkläre mir als Laien, was die Fehler bedeuten, wie dringend sie sind, was ich selbst prüfen kann und was eine Werkstatt tun sollte.\n\n" + reportText(h.slice(-20));
+  if (APP) window.PassatNative.shareToClaude(text);
+  else if (navigator.share) { try { await navigator.share({ text }); } catch { /* abgebrochen */ } }
+  else { await navigator.clipboard?.writeText(text); banner("green", "Kopiert", "In Claude einfügen"); }
 };
 $("btnHistSave").onclick = () => {
   const h = loadHist(); if (!h.length) return;

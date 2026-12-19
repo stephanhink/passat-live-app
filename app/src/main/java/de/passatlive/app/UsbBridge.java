@@ -200,6 +200,15 @@ public class UsbBridge {
         ctx.startActivity(chooser);
     }
 
+    /** Direkt an die Claude-App schicken; ist sie nicht installiert, normales Teilen-Menü. */
+    @JavascriptInterface
+    public void shareToClaude(String text) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                .setPackage("com.anthropic.claude").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { ctx.startActivity(send); }
+        catch (Exception e) { shareText("Fehlerprotokoll Passat", text); }
+    }
+
     private String saveFile(String name, String text, String mime) {
         String dir = "Download/Passat/";
         ContentResolver cr = ctx.getContentResolver();
