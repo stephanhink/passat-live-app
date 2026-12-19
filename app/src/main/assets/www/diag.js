@@ -37,10 +37,14 @@ async function loadTexts() {
 export function parseIdent(blocks) {
   const str = d => String.fromCharCode(...d.map(b => b & 0x7f)).replace(/[\x00-\x1f]/g, " ").trim();
   const out = { partNumber: "", component: "", coding: null, wsc: null };
-  if (blocks[0]) out.partNumber = str(blocks[0]);
-  out.component = [blocks[1], blocks[2]].filter(Boolean).map(str).join(" ").replace(/\s+/g, " ").trim();
-  const c = blocks[3];
-  if (c && c.length === 5) {
+  // Codierblock: 5 Bytes mit Binärwerten. Nicht über die Position suchen, manche Geräte schicken
+  // ihre Kennung in unterschiedlich vielen Blöcken.
+  const isCoding = d => d.length === 5 && d.slice(1).some(b => b < 0x20 || b >= 0x80);
+  const text = blocks.filter((d, i) => i === 0 || !isCoding(d));
+  const c = blocks.slice(1).find(isCoding);
+  if (text[0]) out.partNumber = str(text[0]);
+  out.component = text.slice(1).map(str).join(" ").replace(/\s+/g, " ").trim();
+  if (c) {
     out.coding = ((c[1] << 8) | c[2]) >> 1;
     out.wsc = ((c[2] & 1) << 16) | (c[3] << 8) | c[4];
   }
