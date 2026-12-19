@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<title>Passat Live (Handy)</title>
+<style>
+  :root { --bg:#0d0f12; --tile:#171a1f; --line:#2a2f37; --text:#f2f4f7; --muted:#8b93a1;
+    --green:#2fbf71; --yellow:#f2c230; --red:#ef4b4b; --blue:#4aa3ff; --grey:#5b6270; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui, "Segoe UI", sans-serif; font-variant-numeric:tabular-nums; }
+  body { padding: 2.5vw; padding-top: max(2.5vw, env(safe-area-inset-top)); }
+  #banner { border-radius:3vw; padding:2.5vw 3.5vw; background:var(--grey); color:#000; margin-bottom:2.5vw; }
+  #banner .big { font-size:6vw; font-weight:800; }
+  #banner .sub { font-size:3.4vw; font-weight:600; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:2.5vw; }
+  .tile { background:var(--tile); border-radius:3vw; padding:2.6vw 3vw; border-left:2vw solid var(--grey); }
+  .tile.wide { grid-column: span 2; }
+  .label { font-size:3.4vw; color:var(--muted); font-weight:600; }
+  .value { font-size:10.5vw; font-weight:800; line-height:1.05; margin:1vw 0; }
+  .value small { font-size:4vw; font-weight:600; color:var(--muted); margin-left:.25em; }
+  .note { font-size:3.2vw; font-weight:600; min-height:1.3em; }
+  .ok { border-left-color:var(--green); } .ok .note { color:var(--green); }
+  .warn { border-left-color:var(--yellow); } .warn .note { color:var(--yellow); }
+  .bad { border-left-color:var(--red); } .bad .note { color:var(--red); }
+  .cold { border-left-color:var(--blue); } .cold .note { color:var(--blue); }
+  .stale .value { opacity:.4; }
+  .controls { display:flex; gap:2.5vw; margin-top:3vw; flex-wrap:wrap; }
+  button { flex:1; font-size:4.2vw; font-weight:700; padding:3.5vw; border-radius:3vw; border:0; background:#2a2f37; color:var(--text); }
+  button.primary { background:var(--green); color:#000; }
+  button.danger { background:var(--red); color:#000; }
+  button:disabled { opacity:.4; }
+  #log { margin-top:3vw; font-size:2.8vw; color:var(--muted); white-space:pre-wrap; max-height:30vh; overflow:auto; }
+  footer { margin-top:3vw; font-size:3vw; color:var(--muted); }
+  footer b { color:var(--yellow); }
+  @media (min-width: 800px) { body { max-width: 760px; margin: 0 auto; }
+    #banner .big { font-size:40px; } #banner .sub,.label,.note,footer,#log { font-size:18px; } .value { font-size:64px; } .value small,button { font-size:22px; } }
+</style>
+</head>
+<body>
+  <div id="banner"><div class="big" id="bBig">Nicht verbunden</div><div class="sub" id="bSub">KKL-Kabel per USB-OTG anstecken, Zündung an, dann „Verbinden“</div></div>
+
+  <div class="grid" id="grid">
+    <div class="tile" id="tOil"><div class="label">Öltemperatur</div><div class="value" id="vOil">–</div><div class="note" id="nOil"></div></div>
+    <div class="tile" id="tCool"><div class="label">Kühlmittel</div><div class="value" id="vCool">–</div><div class="note" id="nCool"></div></div>
+    <div class="tile" id="tOilP"><div class="label">Öldruck (Schalter)</div><div class="value" id="vOilP" style="font-size:8vw">–</div><div class="note" id="nOilP"></div></div>
+    <div class="tile" id="tSpeed"><div class="label">Geschwindigkeit</div><div class="value" id="vSpeed">–</div><div class="note" id="nSpeed"></div></div>
+    <div class="tile" id="tFuel"><div class="label">Verbrauch jetzt</div><div class="value" id="vFuel">–</div><div class="note" id="nFuel"></div></div>
+    <div class="tile" id="tTrip"><div class="label">Ø diese Fahrt</div><div class="value" id="vTrip">–</div><div class="note" id="nTrip"></div></div>
+    <div class="tile" id="tRpm"><div class="label">Drehzahl</div><div class="value" id="vRpm">–</div><div class="note" id="nRpm"></div></div>
+    <div class="tile" id="tBoost"><div class="label">Ladedruck</div><div class="value" id="vBoost">–</div><div class="note" id="nBoost"></div></div>
+    <div class="tile" id="tIq"><div class="label">Einspritzmenge</div><div class="value" id="vIq">–</div><div class="note" id="nIq"></div></div>
+    <div class="tile" id="tTank"><div class="label">Tank · außen</div><div class="value" id="vTank">–</div><div class="note" id="nTank"></div></div>
+  </div>
+
+  <div class="controls">
+    <button class="primary" id="btnConnect">Verbinden</button>
+    <button id="btnStop" disabled>Stopp</button>
+  </div>
+  <div class="controls">
+    <button id="btnCsv" disabled>Fahrt als CSV speichern</button>
+    <button id="btnDemo">Demo</button>
+  </div>
+  <div class="controls">
+    <button id="btnClear" disabled>Neue Fahrt (Daten löschen)</button>
+  </div>
+  <footer><b>Nur im Stand bedienen.</b> Handy in eine Halterung, Augen auf die Straße.<br><span id="foot"></span></footer>
+  <div id="log"></div>
+
+<script type="module">
+import { FtdiPort } from "./ftdi.js";
+import { NativePort, isApp } from "./native-port.js";
+const APP = isApp();
+import { Poller } from "./poller.js";
+
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 0) => v == null || Number.isNaN(v) ? "–" : Number(v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+const DENSITY = 0.78;    // kg/l HVO100
+const WINDOW_S = 20;     // Mittelung "Verbrauch jetzt"
+
+// ---------------------------------------------------------------- Speicher (bleibt auch nach Neuladen der Seite)
+let db = null;
+function openDb() {
+  return new Promise(res => {
+    try {
+      const rq = indexedDB.open("passat-live", 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("rows", { autoIncrement: true });
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => res(null);
+    } catch { res(null); }
+  });
+}
+function dbAdd(row) { try { db?.transaction("rows", "readwrite").objectStore("rows").add(row); } catch { /* egal */ } }
+function dbAll() {
+  return new Promise(res => {
+    if (!db) return res([]);
+    const rq = db.transaction("rows").objectStore("rows").getAll();
+    rq.onsuccess = () => res(rq.result || []); rq.onerror = () => res([]);
+  });
+}
+function dbClear() { try { db?.transaction("rows", "readwrite").objectStore("rows").clear(); } catch { /* egal */ } }
+
+// ---------------------------------------------------------------- Zustand
+let engine = {}, engineT = 0, kombi = null, kombiT = 0;
+let pts = [];            // [t, l/h, km/h] der letzten Sekunden
+let tripL = 0, tripKm = 0, lastPt = null;
+let rows = [];           // für CSV
+let poller = null, port = null, demoTimer = null, wakeLock = null;
+let battery = null;
+
+function addRow(row) { rows.push(row); dbAdd(row); $("btnCsv").disabled = false; $("btnClear").disabled = false; }
+
+// Akku des Handys mitschreiben (Verdacht: Abbrüche bei wenig Akku)
+async function initBattery() { try { battery = await navigator.getBattery?.(); } catch { battery = null; } }
+const akku = () => battery ? { "Akku [%]": Math.round(battery.level * 100), "Akku lädt []": battery.charging ? "ja" : "nein" } : {};
+
+function onEvent(art, text) {
+  addRow({ t: Date.now(), quelle: "Ereignis", "Ereignis []": art, "Meldung []": text, ...akku() });
+}
+
+const find = (obj, ...parts) => { if (!obj) return null; const k = Object.keys(obj).find(c => parts.every(p => c.includes(p))); return k == null ? null : obj[k]; };
+
+function tripStep(t, row) {
+  const rpm = find(row, "G001", "Drehzahl"), iq = find(row, "G001", "Einspritzmenge"), v = find(row, "[km/h]");
+  if (typeof rpm === "number" && typeof iq === "number") {
+    const lh = iq * rpm * 2 * 60 / 1e6 / DENSITY;
+    const p = [t, lh, typeof v === "number" ? v : null];
+    if (lastPt && t - lastPt[0] < 15000) {
+      const dt = (t - lastPt[0]) / 3600000;
+      tripL += (lh + lastPt[1]) / 2 * dt;
+      if (p[2] != null && lastPt[2] != null) tripKm += (p[2] + lastPt[2]) / 2 * dt;
+    }
+    lastPt = p; pts.push(p);
+    pts = pts.filter(x => x[0] >= t - WINDOW_S * 1000);
+  }
+}
+
+function onEngine(t, row) {
+  engine = row; engineT = t;
+  tripStep(t, row);
+  addRow({ t, quelle: "Motor", ...row });
+  render();
+}
+function onKombi(t, row) { kombi = row; kombiT = t; addRow({ t, quelle: "Kombi", ...row, ...akku() }); render(); }
+
+function setTile(id, cls, value, note) {
+  $("t" + id).className = "tile " + (cls || "") + ($("t" + id).classList.contains("wide") ? " wide" : "");
+  $("v" + id).innerHTML = value; $("n" + id).textContent = note || "";
+}
+function banner(color, big, sub) {
+  const map = { grey: "#5b6270", blue: "#4aa3ff", green: "#2fbf71", red: "#ef4b4b", yellow: "#f2c230" };
+  $("banner").style.background = map[color]; $("bBig").textContent = big; $("bSub").textContent = sub || "";
+}
+
+function render() {
+  const now = Date.now(), live = now - engineT < 6000;
+  document.querySelectorAll(".tile").forEach(t => t.classList.toggle("stale", !live && !["tOil", "tTank", "tOilP"].includes(t.id)));
+  const g = (...p) => find(engine, ...p);
+  const cool = g("G001", "Kühlmittel"), rpm = g("G001", "Drehzahl"), iq = g("G001", "Einspritzmenge");
+  const bS = g("G011", "Ladedruck Soll"), bI = g("G011", "Ladedruck Ist"), v = g("[km/h]"), maf = g("G003", "Luftmasse Ist");
+
+  if (cool == null) setTile("Cool", "", "–", "");
+  else setTile("Cool", cool < 60 ? "cold" : cool < 80 ? "warn" : cool <= 105 ? "ok" : "bad", fmt(cool) + "<small>°C</small>",
+    cool < 60 ? "kalt" : cool < 80 ? "wird warm" : cool <= 105 ? "betriebswarm" : "zu heiß – Gas weg!");
+  setTile("Rpm", rpm == null ? "" : "ok", fmt(rpm) + "<small>/min</small>", "");
+  setTile("Speed", v == null ? "" : "ok", fmt(v) + "<small>km/h</small>", "");
+  if (bI == null) setTile("Boost", "", "–", "");
+  else setTile("Boost", bI > 2300 ? "bad" : "ok", fmt(bI) + "<small>mbar</small>", bS == null ? "" : "Soll " + fmt(bS));
+  setTile("Iq", iq == null ? "" : "ok", fmt(iq, 1) + "<small>mg/H</small>",
+    maf != null && iq > 10 ? "Luft : Kraftstoff " + fmt(maf / iq, 1) : maf != null ? "Luftmasse " + fmt(maf) + " mg/H" : "");
+
+  // Verbrauch
+  if (pts.length) {
+    const lh = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    const vs = pts.map(p => p[2]).filter(x => x != null), vm = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
+    if (vm != null && vm > 5) { const l100 = lh / vm * 100; setTile("Fuel", l100 < 6 ? "ok" : l100 < 9 ? "warn" : "bad", fmt(l100, 1) + "<small>l/100</small>", fmt(lh, 1) + " l/h"); }
+    else setTile("Fuel", "ok", fmt(lh, 1) + "<small>l/h</small>", "steht / langsam");
+  }
+  if (tripKm > 0.5) setTile("Trip", tripL / tripKm * 100 < 6 ? "ok" : "warn", fmt(tripL / tripKm * 100, 1) + "<small>l/100</small>", fmt(tripL, 2) + " l auf " + fmt(tripKm, 1) + " km");
+  else if (tripL > 0) setTile("Trip", "", fmt(tripL, 2) + "<small>l</small>", "ab 0,5 km Strecke");
+
+  // Kombiinstrument
+  const k = (...p) => find(kombi, ...p);
+  const ageTxt = kombi ? (now - kombiT < 90000 ? "vor " + Math.round((now - kombiT) / 1000) + " s" : "vor " + Math.round((now - kombiT) / 60000) + " min") : "";
+  const oil = k("Öltemperatur");
+  if (oil == null) setTile("Oil", "", "–", kombi ? "nicht lesbar" : "kommt ca. 15 s nach Verbinden");
+  else setTile("Oil", oil < 60 ? "cold" : oil < 80 ? "warn" : oil <= 125 ? "ok" : "bad", fmt(oil) + "<small>°C</small>",
+    (oil < 60 ? "kalt – schonend fahren" : oil < 80 ? "wird warm" : oil <= 125 ? "betriebswarm" : "sehr heiß – Gas weg") + " · " + ageTxt);
+  const bits = k("Status Warnungen"), kRpm = k("G001", "Drehzahl");
+  let oilBad = false;
+  if (typeof bits !== "string" || !/^[01]+$/.test(bits)) setTile("OilP", "", "–", kombi ? "nicht lesbar" : "");
+  else if ((kRpm ?? 0) < 300) setTile("OilP", "", "Motor aus", ageTxt);
+  else if (bits.endsWith("1")) setTile("OilP", "ok", "OK", "Druck da · " + ageTxt);
+  else { oilBad = true; setTile("OilP", "bad", "PRÜFEN", "kein Druck gemeldet · " + ageTxt); }
+  const tank = k("Tankinhalt"), out = k("Außentemperatur");
+  if (tank == null) setTile("Tank", "", "–", "");
+  else setTile("Tank", tank < 10 ? "bad" : tank < 15 ? "warn" : "ok", fmt(tank) + "<small>l</small>",
+    (out == null ? "" : "außen " + fmt(out) + " °C") + (tripKm > 5 ? " · Reichweite ≈ " + fmt(Math.round(tank / (tripL / tripKm * 100) * 10) * 10) + " km" : ""));
+
+  // Banner
+  if (oilBad) banner("red", "ÖLDRUCK PRÜFEN", "Kontrollleuchte beachten, sicher anhalten");
+  else if (cool != null && cool > 105) banner("red", "MOTOR ZU HEISS", "Gas weg, ruhig weiterfahren");
+  else if (!poller && !demoTimer) { /* Banner setzt Verbindungsstatus */ }
+  else if (!live) banner("grey", "Keine neuen Daten", engineT ? "seit " + Math.round((now - engineT) / 1000) + " s" : "");
+  else if (cool != null && cool < 80) banner("blue", "WARMFAHREN", "Öl " + fmt(oil) + " °C · schonend fahren");
+  else banner("green", "BETRIEBSWARM", "");
+  const st = rows.filter(r => r.quelle === "Ereignis" && String(r["Ereignis []"]).startsWith("Störung")).length;
+  $("foot").textContent = rows.length ? `${rows.length} Messzeilen gespeichert` + (st ? ` · ${st} Störungen` : "") + (battery ? ` · Akku ${Math.round(battery.level * 100)} %` : "") : "";
+}
+setInterval(render, 1000);
+
+// Akku jede Minute mitschreiben, solange eine Verbindung läuft
+setInterval(() => { if (poller && battery) addRow({ t: Date.now(), quelle: "Handy", ...akku() }); }, 60000);
+
+function log(s) { const el = $("log"); el.textContent = (new Date().toLocaleTimeString("de-DE") + "  " + s + "\n" + el.textContent).slice(0, 4000); }
+function status(text, level) {
+  const color = { ok: "green", wait: "grey", bad: "red", off: "grey" }[level] ?? "grey";
+  if (level !== "ok" || !engineT) banner(color, level === "ok" ? "Verbunden" : level === "bad" ? "Keine Verbindung" : "Bitte warten", text);
+  log(text);
+}
+
+async function keepAwake() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch { /* egal */ } }
+document.addEventListener("visibilitychange", () => {
+  if (poller) onEvent(document.visibilityState === "visible" ? "Seite wieder sichtbar" : "Seite im Hintergrund", "Display aus oder andere App");
+  if (document.visibilityState === "visible" && (poller || demoTimer)) keepAwake();
+});
+navigator.usb?.addEventListener?.("disconnect", () => { if (poller) onEvent("Störung USB", "Kabel vom Handy getrennt (Strom/Stecker?)"); });
+// App: Kabel abgezogen / eingesteckt meldet Android
+window.addEventListener("passat-usb-detached", () => { if (poller) { onEvent("Störung USB", "Kabel vom Handy getrennt (Strom/Stecker?)"); autoSave(); } });
+window.addEventListener("passat-usb-attached", () => { if (APP && !poller && !demoTimer) setTimeout(() => $("btnConnect").click(), 1500); });
+
+$("btnConnect").onclick = async () => {
+  if (!APP && !("usb" in navigator)) { banner("red", "Kein WebUSB", "Bitte die Seite in Chrome auf Android öffnen"); return; }
+  try {
+    port = APP ? ((await NativePort.known()) ?? (await NativePort.request()))
+               : ((await FtdiPort.known()) ?? (await FtdiPort.request()));
+  } catch (e) { banner("red", "Kein Kabel gefunden", APP ? "KKL-Kabel ins Handy stecken und Zugriff erlauben" : "KKL-Kabel anstecken und im Dialog auswählen"); return; }
+  if (APP) window.PassatNative.running(true);
+  port.log = log;
+  $("btnConnect").disabled = true; $("btnStop").disabled = false; $("btnDemo").disabled = true;
+  keepAwake();
+  poller = new Poller(port, { onEngine, onKombi, onStatus: status, onEvent, log });
+  onEvent("Verbinden gedrückt", "");
+  try { await poller.run(); } catch (e) { onEvent("Störung Abbruch", e.message); status("Fehler: " + e.message, "bad"); }
+  poller = null;
+  $("btnConnect").disabled = false; $("btnStop").disabled = true; $("btnDemo").disabled = false;
+  if (APP) { window.PassatNative.running(false); autoSave(); }
+};
+$("btnStop").onclick = async () => {
+  if (poller) { onEvent("Stopp gedrückt", ""); poller.stop(); }
+  if (demoTimer) { clearInterval(demoTimer); demoTimer = null; $("btnDemo").disabled = false; $("btnConnect").disabled = false; $("btnStop").disabled = true; }
+  try { await wakeLock?.release(); } catch { /* egal */ }
+};
+$("btnDemo").onclick = () => {
+  let t = 0; $("btnConnect").disabled = true; $("btnStop").disabled = false; $("btnDemo").disabled = true;
+  onKombi(Date.now(), { "G001 Drehzahl [/min]": 900, "G001 Status Warnungen []": "00011111", "G002 Tankinhalt [l]": 41, "G002 Außentemperatur [°C]": 7, "G003 Öltemperatur [°C]": 62 });
+  demoTimer = setInterval(() => {
+    t++; const v = 50 + 25 * Math.sin(t / 20), rpm = 1300 + v * 18;
+    if (t === 5) onEvent("Störung Motor", "Demo: Zeitüberschreitung beim Lesen (Echo)");
+    onEngine(Date.now(), { "G001 Drehzahl [/min]": rpm, "G001 Einspritzmenge [mg/H]": 8 + 6 * Math.max(0, Math.cos(t / 20)),
+      "G001 Kühlmitteltemperatur [°C]": Math.min(90, 70 + t / 10), "G011 Ladedruck Soll [mbar]": 1100, "G011 Ladedruck Ist [mbar]": 1080 + v * 4,
+      "G006 Geschwindigkeit [km/h]": v, "G003 Luftmasse Ist [mg/H]": 450 + v * 3, "Diag Antwortzeit max [ms]": 4 });
+  }, 800);
+};
+function csvText() {
+  const cols = [...new Set(rows.flatMap(r => Object.keys(r)))];
+  const esc = v => v == null ? "" : typeof v === "number" ? String(Math.round(v * 1000) / 1000).replace(".", ",") : String(v).replace(/[;\n]/g, ",");
+  const lines = [cols.join(";"), ...rows.map(r => cols.map(c => c === "t" ? new Date(r.t).toLocaleTimeString("de-DE") : esc(r[c])).join(";"))];
+  return "\ufeff" + lines.join("\n");
+}
+const stamp = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}-${z(d.getMinutes())}`; };
+// App: eine Datei pro Fahrt (Name nach erster Messzeile), wird laufend überschrieben
+function autoSave() {
+  if (!APP || !rows.length) return;
+  try { const r = window.PassatNative.saveCsv("Handy-Messung_" + stamp(rows[0].t) + ".csv", csvText()); if (r) log("CSV gespeichert: " + r); } catch (e) { log("CSV nicht gespeichert: " + e.message); }
+}
+if (APP) setInterval(autoSave, 5 * 60 * 1000);
+$("btnCsv").onclick = () => {
+  if (APP) { autoSave(); banner("green", "Gespeichert", "Ordner Download/Passat"); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csvText()], { type: "text/csv" }));
+  a.download = "Handy-Messung_" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".csv";
+  a.click();
+};
+let clearArmed = null;
+$("btnClear").onclick = () => {
+  if (!clearArmed) {
+    $("btnClear").textContent = "Nochmal tippen zum Löschen"; $("btnClear").classList.add("danger");
+    clearArmed = setTimeout(() => { clearArmed = null; $("btnClear").textContent = "Neue Fahrt (Daten löschen)"; $("btnClear").classList.remove("danger"); }, 4000);
+    return;
+  }
+  clearTimeout(clearArmed); clearArmed = null;
+  autoSave();
+  rows = []; dbClear(); tripL = 0; tripKm = 0; lastPt = null; pts = [];
+  $("btnClear").textContent = "Neue Fahrt (Daten löschen)"; $("btnClear").classList.remove("danger");
+  $("btnCsv").disabled = true; $("btnClear").disabled = true; render();
+};
+
+// Start: gespeicherte Daten der laufenden Fahrt wieder laden
+(async () => {
+  await initBattery();
+  db = await openDb();
+  const saved = await dbAll();
+  if (saved.length) {
+    rows = saved;
+    for (const r of rows) {
+      if (r.quelle === "Motor") { const { t, quelle, ...row } = r; tripStep(t, row); }
+      if (r.quelle === "Kombi") { const { t, quelle, ...row } = r; kombi = row; kombiT = t; }
+    }
+    $("btnCsv").disabled = false; $("btnClear").disabled = false;
+    log(`${rows.length} gespeicherte Messzeilen geladen`);
+  }
+  render();
+  // App: Kabel steckt schon -> sofort verbinden
+  if (APP && window.PassatNative.hasDevice()) setTimeout(() => { if (!poller && !demoTimer) $("btnConnect").click(); }, 1000);
+})();
+</script>
+</body>
+</html>
