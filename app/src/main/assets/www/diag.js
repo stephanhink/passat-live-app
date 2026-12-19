@@ -51,7 +51,11 @@ export function parseIdent(blocks) {
 export async function describeFault(code, status) {
   const t = await loadTexts();
   const sporadic = (status & 0x80) !== 0;
-  const elab = t.e[status & 0x7f] ?? `Fehlerart ${status & 0x7f}`;
+  const ec = status & 0x7f;
+  const raw = t.e[ec];
+  const etext = !raw || raw === "-" ? "keine genauere Angabe vom Steuergerät" : raw;
+  // Schreibweise wie VCDS: Fehlerart-Nummer, dahinter 10 = sporadisch, 00 = dauerhaft
+  const elab = `${etext} (Fehlerart ${String(ec).padStart(2, "0")}-${sporadic ? "10" : "00"})`;
   let label = String(code).padStart(5, "0"), text = t.k[code];
   if (code >= 0x4000 && code <= 0x7fff) {
     const cat = "PCBU"[(code >> 12) - 4];
