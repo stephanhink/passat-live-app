@@ -183,7 +183,24 @@ public class UsbBridge {
 
     /** Speichert (bzw. überschreibt) eine CSV in Download/Passat. Rückgabe: Pfad oder leer. */
     @JavascriptInterface
-    public String saveCsv(String name, String text) {
+    public String saveCsv(String name, String text) { return saveFile(name, text, "text/csv"); }
+
+    /** Textdatei (z. B. Fehlerprotokoll) in Download/Passat speichern. */
+    @JavascriptInterface
+    public String saveText(String name, String text) { return saveFile(name, text, "text/plain"); }
+
+    /** Text über das Android-Teilen-Menü weitergeben (WhatsApp, Mail …). */
+    @JavascriptInterface
+    public void shareText(String subject, String text) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, subject)
+                .putExtra(Intent.EXTRA_TEXT, text);
+        Intent chooser = Intent.createChooser(send, "Fehlerprotokoll teilen");
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(chooser);
+    }
+
+    private String saveFile(String name, String text, String mime) {
         String dir = "Download/Passat/";
         ContentResolver cr = ctx.getContentResolver();
         Uri coll = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
@@ -197,7 +214,7 @@ public class UsbBridge {
             if (uri == null) {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                v.put(MediaStore.Downloads.MIME_TYPE, "text/csv");
+                v.put(MediaStore.Downloads.MIME_TYPE, mime);
                 v.put(MediaStore.Downloads.RELATIVE_PATH, dir);
                 uri = cr.insert(coll, v);
             }

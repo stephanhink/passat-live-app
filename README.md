@@ -24,6 +24,7 @@ Für Updates ohne Deinstallation braucht es einen festen Signierschlüssel in de
 - Fehlerspeicher lesen und löschen (mit Klartexten, VAG- und OBD-Codes).
 - Messwertblöcke 0–255 jedes Steuergeräts live ansehen.
 - Service-Intervall zurücksetzen (Kombi, Anpassungskanal 02 → 0, mit Sicherheitsabfrage).
+- Fehlerverlauf: jede Abfrage (auch vor dem Löschen) wird gespeichert, als Datei abgelegt und kann geteilt werden.
 
 ## Lizenz und Quellen
 Fehlertexte, Fehlerarten und Messwertformeln stammen aus

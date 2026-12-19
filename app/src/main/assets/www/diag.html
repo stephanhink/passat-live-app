@@ -65,6 +65,14 @@
     <div class="s" id="svcInfo"></div>
   </div>
 
+  <h2>Fehlerverlauf</h2>
+  <div class="card">
+    <div class="s">Jede Fehlerabfrage wird hier mit Datum gespeichert, auch direkt vor dem Löschen. In der App liegt der Verlauf zusätzlich als Datei unter Download/Passat/Passat_Fehlerprotokoll.txt.</div>
+    <div class="row"><button id="btnHistShare">Teilen (WhatsApp, Mail …)</button><button id="btnHistSave">Als Datei speichern</button></div>
+    <div class="row"><button id="btnHistClear" class="danger">Verlauf löschen</button></div>
+    <div id="hist"></div>
+  </div>
+
   <div id="log"></div>
 
 <script type="module">
@@ -137,6 +145,7 @@ async function probe(dg, addr) {
   try { faults = await dg.readFaults(addr); } catch (e) { log(`${hex2(addr)}: Fehlerspeicher nicht lesbar (${e.message})`); }
   found.set(addr, { ident, faults });
   renderModules();
+  if (faults?.length) recordFaults(addr, ident, faults, "gelesen");
   return faults;
 }
 
@@ -161,6 +170,7 @@ async function showFaults(addr) {
   await run(`Fehler ${hex2(addr)}`, async dg => {
     const list = await dg.readFaults(addr);
     const info = found.get(addr) ?? { ident: dg.ident() }; info.faults = list; found.set(addr, info); renderModules();
+    recordFaults(addr, dg.ident(), list, "gelesen");
     $("panel").innerHTML = `<h2>Fehlerspeicher ${hex2(addr)} – ${esc(moduleName(addr))}</h2><div class="card ${list.length ? "bad" : "ok"}">` +
       (list.length ? list.map(f => `<div class="fault"><b>${esc(f.label)}</b> ${esc(f.text)}<br><span class="s">${esc(f.elab)}${f.sporadic ? " · sporadisch" : ""}</span></div>`).join("")
                    : `<div class="t">Keine Fehler gespeichert</div>`) + `</div>`;
@@ -176,6 +186,8 @@ function clearFaults(addr, btn) {
     return;
   }
   run(`Lösche Fehler ${hex2(addr)}`, async dg => {
+    const before = await dg.readFaults(addr);
+    recordFaults(addr, dg.ident(), before, "vor dem Löschen");
     await dg.clearFaults(addr);
     log(`${hex2(addr)}: Fehlerspeicher gelöscht`);
     await showFaultsInner(dg, addr);
@@ -184,9 +196,65 @@ function clearFaults(addr, btn) {
 async function showFaultsInner(dg, addr) {
   const list = await dg.readFaults(addr);
   const info = found.get(addr) ?? { ident: dg.ident() }; info.faults = list; found.set(addr, info); renderModules();
+  recordFaults(addr, dg.ident(), list, "nach dem Löschen");
   banner(list.length ? "yellow" : "green", list.length ? `Gelöscht, aber ${list.length} Fehler wieder da` : "Fehlerspeicher gelöscht",
     list.length ? "Diese Fehler sind noch aktiv" : `${hex2(addr)} – ${moduleName(addr)}`);
 }
+
+// ------------------------------------------------------------ Fehlerverlauf (bleibt gespeichert)
+const HKEY = "passat-fehlerverlauf";
+const loadHist = () => { try { return JSON.parse(localStorage.getItem(HKEY)) ?? []; } catch { return []; } };
+const dt = t => new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+function recordFaults(addr, ident, list, action) {
+  const h = loadHist();
+  h.push({ t: Date.now(), addr, name: moduleName(addr), action,
+    part: ident?.partNumber ?? "", comp: ident?.component ?? "", coding: ident?.coding ?? null,
+    faults: list.map(f => ({ label: f.label, text: f.text, elab: f.elab, sporadic: f.sporadic })) });
+  while (h.length > 300) h.shift();
+  localStorage.setItem(HKEY, JSON.stringify(h));
+  renderHist();
+  if (APP) { try { window.PassatNative.saveText("Passat_Fehlerprotokoll.txt", reportText(h)); } catch { /* egal */ } }
+}
+function reportText(h) {
+  const lines = ["Fehlerprotokoll VW Passat 3BG 1.9 TDI (Motor AVD)", "Erstellt: " + dt(Date.now()), ""];
+  for (const e of [...h].reverse()) {
+    lines.push(`[${dt(e.t)}] Adresse ${hex2(e.addr)} – ${e.name} (${e.action})`);
+    if (e.part || e.comp) lines.push(`  Steuergerät: ${e.part} ${e.comp}${e.coding != null ? ", Codierung " + String(e.coding).padStart(5, "0") : ""}`);
+    if (!e.faults.length) lines.push("  Keine Fehler gespeichert");
+    for (const f of e.faults) lines.push(`  ${f.label}  ${f.text}`, `      ${f.elab}${f.sporadic ? ", sporadisch" : ""}`);
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+function renderHist() {
+  const h = loadHist();
+  $("hist").innerHTML = h.length ? [...h].reverse().slice(0, 30).map(e =>
+    `<div class="fault"><b>${esc(dt(e.t))}</b> ${hex2(e.addr)} – ${esc(e.name)} <span class="s">(${esc(e.action)})</span><br>` +
+    (e.faults.length ? e.faults.map(f => `${esc(f.label)} ${esc(f.text)} <span class="s">· ${esc(f.elab)}${f.sporadic ? " · sporadisch" : ""}</span>`).join("<br>") : `<span class="s">keine Fehler</span>`) +
+    `</div>`).join("") : `<div class="s">Noch nichts gespeichert.</div>`;
+}
+renderHist();
+$("btnHistShare").onclick = async () => {
+  const h = loadHist(); if (!h.length) return;
+  const text = reportText(h);
+  if (APP) window.PassatNative.shareText("Fehlerprotokoll Passat", text);
+  else if (navigator.share) { try { await navigator.share({ title: "Fehlerprotokoll Passat", text }); } catch { /* abgebrochen */ } }
+  else { await navigator.clipboard?.writeText(text); banner("green", "Kopiert", "Text liegt in der Zwischenablage"); }
+};
+$("btnHistSave").onclick = () => {
+  const h = loadHist(); if (!h.length) return;
+  const name = "Fehlerprotokoll_" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".txt";
+  if (APP) { const p = window.PassatNative.saveText(name, reportText(h)); banner(p ? "green" : "red", p ? "Gespeichert" : "Nicht gespeichert", p || ""); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([reportText(h)], { type: "text/plain" })); a.download = name; a.click();
+};
+let histArmed = null;
+$("btnHistClear").onclick = () => {
+  const b = $("btnHistClear");
+  if (!histArmed) { b.textContent = "Wirklich Verlauf löschen?"; histArmed = setTimeout(() => { histArmed = null; b.textContent = "Verlauf löschen"; }, 4000); return; }
+  clearTimeout(histArmed); histArmed = null; b.textContent = "Verlauf löschen";
+  localStorage.removeItem(HKEY); renderHist();
+};
 
 // ------------------------------------------------------------ Messwerte frei wählen
 let mwAddr = null, mwGroup = 1;
