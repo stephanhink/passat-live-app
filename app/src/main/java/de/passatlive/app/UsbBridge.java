@@ -31,6 +31,7 @@ public class UsbBridge {
 
     private final Context ctx;
     private final UsbManager mgr;
+    final GpsTracker gps;
 
     private UsbDeviceConnection conn;
     private UsbInterface intf;
@@ -46,6 +47,7 @@ public class UsbBridge {
     UsbBridge(Context ctx) {
         this.ctx = ctx.getApplicationContext();
         this.mgr = (UsbManager) ctx.getSystemService(Context.USB_SERVICE);
+        this.gps = new GpsTracker(ctx);
     }
 
     private UsbDevice findDevice() {
@@ -178,8 +180,19 @@ public class UsbBridge {
     @JavascriptInterface
     public void running(boolean on) {
         Intent i = new Intent(ctx, KeepAliveService.class);
-        if (on) ctx.startForegroundService(i); else ctx.stopService(i);
+        measuring = on;
+        if (on) { ctx.startForegroundService(i); gps.start(); }
+        else { ctx.stopService(i); gps.stop(); }
     }
+
+    private volatile boolean measuring;
+
+    /** Nach erteilter Standort-Erlaubnis: GPS nachträglich starten, falls schon gemessen wird. */
+    void onLocationPermission() { if (measuring) gps.start(); }
+
+    /** Letzte GPS-Position des Handys als JSON, z. B. {"status":"ok","lat":52.1,"lon":9.7,...}. */
+    @JavascriptInterface
+    public String gps() { return gps.json(); }
 
     /** Speichert (bzw. überschreibt) eine CSV in Download/Passat. Rückgabe: Pfad oder leer. */
     @JavascriptInterface

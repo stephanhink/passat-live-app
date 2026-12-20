@@ -7,11 +7,13 @@ USB-Schnittstelle von Android an.
 ## Was die App zusätzlich kann
 - Startet von selbst, wenn das KKL-Kabel eingesteckt wird (einmal „Immer öffnen“ wählen).
 - Läuft weiter, wenn das Display ausgeht oder eine andere App im Vordergrund ist (Benachrichtigung „Messung läuft“).
-- Speichert jede Fahrt automatisch alle 5 Minuten und beim Trennen als CSV unter `Download/Passat`.
+- Speichert alle Fahrten eines Tages in eine CSV `Download/Passat/Fahrt_JJJJ-MM-TT.csv` (laufend, wenn die K-Leitung ruht, und beim Trennen). Nach einem Neustart der App läuft die Aufzeichnung im selben Tag weiter; am nächsten Tag beginnt beim Start automatisch eine neue Datei.
+- Schreibt alle 5 s die GPS-Position des Handys mit (Spalten `GPS Breite/Länge/Höhe/Tempo/Richtung/Genauigkeit/Alter` in der Motorzeile). Dafür beim ersten Start den Standort erlauben, am besten „Immer erlauben“.
 
 ## Aufbau
 - `app/src/main/assets/www/` – das Dashboard (HTML/JS). `native-port.js` ersetzt WebUSB durch die App-Brücke.
 - `app/src/main/java/.../UsbBridge.java` – FTDI-Zugriff, Empfangspuffer, CSV-Speicherung.
+- `app/src/main/java/.../GpsTracker.java` – GPS des Handys (alle 5 s).
 - `KeepAliveService.java` – Vordergrund-Dienst, damit Android die Messung nicht beendet.
 
 ## Bauen
