@@ -13,7 +13,7 @@ USB-Schnittstelle von Android an.
 ## Aufbau
 - `app/src/main/assets/www/` – das Dashboard (HTML/JS). `native-port.js` ersetzt WebUSB durch die App-Brücke.
 - `app/src/main/java/.../UsbBridge.java` – FTDI-Zugriff, Empfangspuffer, CSV-Speicherung.
-- `app/src/main/java/.../GpsTracker.java` – GPS des Handys (alle 5 s).
+- `app/src/main/java/.../GpsTracker.java` – GPS des Handys (Abfrage jede Sekunde, Speichern alle 5 s).
 - `KeepAliveService.java` – Vordergrund-Dienst, damit Android die Messung nicht beendet.
 
 ## Bauen
