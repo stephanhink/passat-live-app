@@ -13,12 +13,12 @@ import android.os.SystemClock;
 import java.util.Locale;
 
 /**
- * Liest das GPS des Handys alle paar Sekunden und merkt sich die letzte Position.
+ * Liest das GPS des Handys jede Sekunde und merkt sich die letzte Position.
  * JavaScript holt sie über UsbBridge.gps() ab und schreibt sie in die Fahrt-CSV.
  */
 class GpsTracker implements LocationListener {
 
-    private static final long INTERVAL_MS = 5000;
+    private static final long INTERVAL_MS = 1000;   // jede Sekunde abfragen, gespeichert wird alle 5 s (dann ist die Position frisch)
 
     private final Context ctx;
     private final LocationManager lm;
