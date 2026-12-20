@@ -241,7 +241,7 @@ $("btnConnect").onclick = async () => {
   port.log = log;
   $("btnConnect").disabled = true; $("btnStop").disabled = false; $("btnDemo").disabled = true;
   keepAwake();
-  poller = new Poller(port, { onEngine, onKombi, onStatus: status, onEvent, log });
+  poller = new Poller(port, { onEngine, onKombi, onStatus: status, onEvent, log, onIdle: () => { if (APP) autoSave(); } });
   onEvent("Verbinden gedrückt", "");
   try { await poller.run(); } catch (e) { onEvent("Störung Abbruch", e.message); status("Fehler: " + e.message, "bad"); }
   poller = null;
@@ -276,7 +276,9 @@ function autoSave() {
   if (!APP || !rows.length) return;
   try { const r = window.PassatNative.saveCsv("Handy-Messung_" + stamp(rows[0].t) + ".csv", csvText()); if (r) log("CSV gespeichert: " + r); } catch (e) { log("CSV nicht gespeichert: " + e.message); }
 }
-if (APP) setInterval(autoSave, 5 * 60 * 1000);
+// Laufendes Speichern nur, wenn die Leitung ruht (Poller ruft onIdle direkt nach dem Kombi auf).
+// Früher lief hier ein 5-Minuten-Zeitgeber: Das synchrone Speichern blockierte mitten in der
+// Motorsitzung und verursachte jedes Mal „Falsches Blockende“.
 $("btnCsv").onclick = () => {
   if (APP) { autoSave(); banner("green", "Gespeichert", "Ordner Download/Passat"); return; }
   const a = document.createElement("a");

@@ -31,6 +31,7 @@ export class Poller {
     this.onKombi = opt.onKombi ?? (() => {});     // (t, {...})
     this.onStatus = opt.onStatus ?? (() => {});   // (text, level)
     this.onEvent = opt.onEvent ?? (() => {});     // (art, text) – landet in der CSV
+    this.onIdle = opt.onIdle ?? (() => {});       // Leitung ruht gerade (nach Kombi) – Zeit für Speichern o. Ä.
     this.log = opt.log ?? (() => {});
     this.running = false;
   }
@@ -98,9 +99,13 @@ export class Poller {
         await this.readKombi();
         lastKombi = performance.now(); postponed = false;
         nextKombi = performance.now() + this.kombiEverySec * 1000;
+        // Jetzt ist kein Steuergerät angemeldet: Blockierende Arbeit (CSV speichern) stört hier
+        // keinen laufenden Datenblock. Mitten in der Motorsitzung gingen dabei Bytes verloren.
+        const tIdle = performance.now();
+        try { this.onIdle(); } catch (e) { this.log("onIdle: " + e.message); }
         // Leitung nach dem Kombi länger ruhen lassen: Der erste Anmeldeversuch beim Motor
         // schlug sonst fast immer fehl.
-        await sleep(2500);
+        await sleep(Math.max(0, 2500 - (performance.now() - tIdle)));
       }
     }
     this.onStatus("Gestoppt", "off");
