@@ -4,6 +4,16 @@ Live-Anzeige für den VW Passat 3BG 1.9 TDI (Motor AVD, EDC15) über ein KKL-Kab
 Die App enthält das Dashboard von passat-live.vercel.app (Version 1) und spricht das Kabel direkt über die
 USB-Schnittstelle von Android an.
 
+> [!WARNING]
+> **Benutzung auf eigene Gefahr.** Dies ist ein privates Hobbyprojekt, kein geprüftes Werkstattwerkzeug.
+> Es gibt keine Gewährleistung und keine Haftung für Schäden am Fahrzeug, an Steuergeräten oder
+> an anderen Geräten (siehe auch Abschnitte 15 und 16 der `LICENSE.md`).
+> - Einige Funktionen **schreiben ins Steuergerät**: Fehlerspeicher löschen, Grundeinstellung
+>   (z. B. Klimaklappen kalibrieren) und Service-Reset. Nur nutzen, wenn du weißt, was sie bewirken.
+> - Diese Funktionen nur im Stand mit Zündung an verwenden. Während der Fahrt die App nicht bedienen.
+> - Getestet nur an einem Passat 3BG 1.9 TDI (AVD, EDC15). Andere Fahrzeuge und Steuergeräte
+>   können anders reagieren.
+
 ## Was die App zusätzlich kann
 - Startet von selbst, wenn das KKL-Kabel eingesteckt wird (einmal „Immer öffnen“ wählen).
 - Läuft weiter, wenn das Display ausgeht oder eine andere App im Vordergrund ist (Benachrichtigung „Messung läuft“).
