@@ -79,9 +79,37 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbReceiver, f, Context.RECEIVER_EXPORTED);
         else registerReceiver(usbReceiver, f);
 
+        // Benachrichtigung (Dienst) und Standort (GPS in der Fahrt-CSV) erfragen
+        java.util.List<String> ask = new java.util.ArrayList<>();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+            ask.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            ask.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            ask.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
+        if (!ask.isEmpty()) requestPermissions(ask.toArray(new String[0]), 1);
+        else askBackgroundLocation();
+    }
+
+    private boolean granted(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
+
+    /** "Standort immer erlauben": damit das GPS auch bei ausgeschaltetem Display läuft. Nur einmal fragen. */
+    private void askBackgroundLocation() {
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return;
+        android.content.SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
+        if (sp.getBoolean("bgLocAsked", false)) return;
+        sp.edit().putBoolean("bgLocAsked", true).apply();
+        requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 2);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            bridge.onLocationPermission();
+            if (code == 1) askBackgroundLocation();
         }
     }
 

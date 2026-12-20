@@ -59,12 +59,12 @@
     <button id="btnStop" disabled>Stopp</button>
   </div>
   <div class="controls">
-    <button id="btnCsv" disabled>Fahrt als CSV speichern</button>
+    <button id="btnCsv" disabled>Tagesdatei speichern</button>
     <button id="btnDemo">Demo</button>
     <button id="btnDiag">Diagnose</button>
   </div>
   <div class="controls">
-    <button id="btnClear" disabled>Neue Fahrt (Daten löschen)</button>
+    <button id="btnClear" disabled>Neuen Tag beginnen (Daten löschen)</button>
   </div>
   <footer><b>Nur im Stand bedienen.</b> Handy in eine Halterung, Augen auf die Straße.<br><span id="foot"></span></footer>
   <div id="log"></div>
@@ -137,10 +137,29 @@ function tripStep(t, row) {
   }
 }
 
+// GPS des Handys: alle 5 s an die Motorzeile anhängen (keine eigene Abfrage, stört die K-Leitung nicht)
+const GPS_EVERY_MS = 5000;
+let gpsT = 0, gpsState = "";
+function gpsCols(t) {
+  if (!APP || typeof window.PassatNative.gps !== "function" || t - gpsT < GPS_EVERY_MS) return {};
+  gpsT = t;
+  let g;
+  try { g = JSON.parse(window.PassatNative.gps()); } catch { return {}; }
+  if (g.status !== gpsState) { gpsState = g.status; onEvent("GPS", g.status); }
+  if (g.status !== "ok") return {};
+  const c = { "GPS Breite [°]": g.lat, "GPS Länge [°]": g.lon };
+  if (g.hoehe != null) c["GPS Höhe [m]"] = g.hoehe;
+  if (g.tempo != null) c["GPS Tempo [km/h]"] = g.tempo;
+  if (g.richtung != null) c["GPS Richtung [°]"] = g.richtung;
+  if (g.genau != null) c["GPS Genauigkeit [m]"] = g.genau;
+  c["GPS Alter [s]"] = g.alter;
+  return c;
+}
+
 function onEngine(t, row) {
   engine = row; engineT = t;
   tripStep(t, row);
-  addRow({ t, quelle: "Motor", ...row });
+  addRow({ t, quelle: "Motor", ...row, ...gpsCols(t) });
   render();
 }
 function onKombi(t, row) { kombi = row; kombiT = t; addRow({ t, quelle: "Kombi", ...row, ...akku() }); render(); }
@@ -207,7 +226,7 @@ function render() {
   else if (cool != null && cool < 80) banner("blue", "WARMFAHREN", "Öl " + fmt(oil) + " °C · schonend fahren");
   else banner("green", "BETRIEBSWARM", "");
   const st = rows.filter(r => r.quelle === "Ereignis" && String(r["Ereignis []"]).startsWith("Störung")).length;
-  $("foot").textContent = rows.length ? `${rows.length} Messzeilen gespeichert` + (st ? ` · ${st} Störungen` : "") + (battery ? ` · Akku ${Math.round(battery.level * 100)} %` : "") : "";
+  $("foot").textContent = rows.length ? `${rows.length} Messzeilen heute` + (st ? ` · ${st} Störungen` : "") + (gpsState ? ` · GPS ${gpsState}` : "") + (battery ? ` · Akku ${Math.round(battery.level * 100)} %` : "") : "";
 }
 setInterval(render, 1000);
 
@@ -241,6 +260,7 @@ $("btnConnect").onclick = async () => {
   port.log = log;
   $("btnConnect").disabled = true; $("btnStop").disabled = false; $("btnDemo").disabled = true;
   keepAwake();
+  checkNewDay();
   poller = new Poller(port, { onEngine, onKombi, onStatus: status, onEvent, log, onIdle: () => { if (APP) autoSave(); } });
   onEvent("Verbinden gedrückt", "");
   try { await poller.run(); } catch (e) { onEvent("Störung Abbruch", e.message); status("Fehler: " + e.message, "bad"); }
@@ -266,24 +286,39 @@ $("btnDemo").onclick = () => {
 };
 function csvText() {
   const cols = [...new Set(rows.flatMap(r => Object.keys(r)))];
-  const esc = v => v == null ? "" : typeof v === "number" ? String(Math.round(v * 1000) / 1000).replace(".", ",") : String(v).replace(/[;\n]/g, ",");
-  const lines = [cols.join(";"), ...rows.map(r => cols.map(c => c === "t" ? new Date(r.t).toLocaleTimeString("de-DE") : esc(r[c])).join(";"))];
+  const esc = (v, d = 3) => v == null ? "" : typeof v === "number" ? v.toFixed(d).replace(/\.?0+$/, "").replace(".", ",") : String(v).replace(/[;\n]/g, ",");
+  const digits = c => /^GPS (Breite|Länge)/.test(c) ? 6 : 3;   // Koordinaten auf ca. 10 cm genau
+  const lines = [cols.join(";"), ...rows.map(r => cols.map(c => c === "t" ? new Date(r.t).toLocaleTimeString("de-DE") : esc(r[c], digits(c))).join(";"))];
   return "\ufeff" + lines.join("\n");
 }
-const stamp = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}-${z(d.getMinutes())}`; };
-// App: eine Datei pro Fahrt (Name nach erster Messzeile), wird laufend überschrieben
+const day = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+const fileName = () => "Fahrt_" + day(rows[0].t) + ".csv";
+// App: eine Datei pro Tag (alle Fahrten des Tages, auch nach Neustart der App), wird laufend überschrieben
 function autoSave() {
   if (!APP || !rows.length) return;
-  try { const r = window.PassatNative.saveCsv("Handy-Messung_" + stamp(rows[0].t) + ".csv", csvText()); if (r) log("CSV gespeichert: " + r); } catch (e) { log("CSV nicht gespeichert: " + e.message); }
+  try { const r = window.PassatNative.saveCsv(fileName(), csvText()); if (r) log("CSV gespeichert: " + r); } catch (e) { log("CSV nicht gespeichert: " + e.message); }
+}
+function resetData() {
+  rows = []; dbClear(); tripL = 0; tripKm = 0; lastPt = null; pts = [];
+  $("btnCsv").disabled = true; $("btnClear").disabled = true;
+}
+// Neuer Kalendertag: Datei des Vortags ein letztes Mal speichern, dann frisch beginnen.
+// Nur beim Start und beim Verbinden prüfen, damit eine Fahrt über Mitternacht in einer Datei bleibt.
+function checkNewDay() {
+  if (!rows.length || day(rows[0].t) === day(Date.now())) return;
+  const old = fileName();
+  autoSave();
+  resetData();
+  log("Neuer Tag – vorherige Fahrt gespeichert als " + old);
 }
 // Laufendes Speichern nur, wenn die Leitung ruht (Poller ruft onIdle direkt nach dem Kombi auf).
 // Früher lief hier ein 5-Minuten-Zeitgeber: Das synchrone Speichern blockierte mitten in der
 // Motorsitzung und verursachte jedes Mal „Falsches Blockende“.
 $("btnCsv").onclick = () => {
-  if (APP) { autoSave(); banner("green", "Gespeichert", "Ordner Download/Passat"); return; }
+  if (APP) { autoSave(); banner("green", "Gespeichert", "Download/Passat/" + fileName()); return; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csvText()], { type: "text/csv" }));
-  a.download = "Handy-Messung_" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".csv";
+  a.download = fileName();
   a.click();
 };
 $("btnDiag").onclick = async () => {
@@ -293,17 +328,18 @@ $("btnDiag").onclick = async () => {
   location.href = "diag.html";
 };
 let clearArmed = null;
+const CLEAR_TXT = "Neuen Tag beginnen (Daten löschen)";
 $("btnClear").onclick = () => {
   if (!clearArmed) {
     $("btnClear").textContent = "Nochmal tippen zum Löschen"; $("btnClear").classList.add("danger");
-    clearArmed = setTimeout(() => { clearArmed = null; $("btnClear").textContent = "Neue Fahrt (Daten löschen)"; $("btnClear").classList.remove("danger"); }, 4000);
+    clearArmed = setTimeout(() => { clearArmed = null; $("btnClear").textContent = CLEAR_TXT; $("btnClear").classList.remove("danger"); }, 4000);
     return;
   }
   clearTimeout(clearArmed); clearArmed = null;
   autoSave();
-  rows = []; dbClear(); tripL = 0; tripKm = 0; lastPt = null; pts = [];
-  $("btnClear").textContent = "Neue Fahrt (Daten löschen)"; $("btnClear").classList.remove("danger");
-  $("btnCsv").disabled = true; $("btnClear").disabled = true; render();
+  resetData();
+  $("btnClear").textContent = CLEAR_TXT; $("btnClear").classList.remove("danger");
+  render();
 };
 
 // Start: gespeicherte Daten der laufenden Fahrt wieder laden
@@ -319,6 +355,7 @@ $("btnClear").onclick = () => {
     }
     $("btnCsv").disabled = false; $("btnClear").disabled = false;
     log(`${rows.length} gespeicherte Messzeilen geladen`);
+    checkNewDay();
   }
   render();
   // App: Kabel steckt schon -> sofort verbinden
