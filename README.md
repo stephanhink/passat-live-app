@@ -14,6 +14,30 @@ USB-Schnittstelle von Android an.
 > - Getestet nur an einem Passat 3BG 1.9 TDI (AVD, EDC15). Andere Fahrzeuge und Steuergeräte
 >   können anders reagieren.
 
+## Warum diese App?
+Ein günstiger OBD2-Bluetooth-Stecker zeigt beim Passat 3BG nur die genormten Abgaswerte. Die
+VW-eigenen Steuergeräte (Motor, Kombi, Klima, ABS, Airbag …) erreicht man nur über die K-Leitung mit
+dem VW-Protokoll KW1281. Genau das spricht diese App, direkt vom Handy aus, ohne Laptop:
+
+- **Live-Anzeige im Auto:** Öl- und Kühlmitteltemperatur, Öldruckschalter, Tempo, Drehzahl, Ladedruck,
+  Einspritzmenge, Verbrauch (aktuell und Ø der Fahrt), Tankinhalt und Außentemperatur.
+- **Fahrtenbuch für die Auswertung:** Alle Messwerte plus GPS-Position landen in einer CSV pro Tag, die
+  man später am Computer auswerten kann (Verbrauch, Strecken, Temperaturen).
+- **Diagnose wie mit VCDS:** Steuergeräte suchen, Fehlerspeicher mit Klartext lesen und löschen,
+  Messwertblöcke ansehen, Service-Intervall zurücksetzen, Klimaklappen per Grundeinstellung kalibrieren.
+- **Kostenlos und offen:** Quellcode unter GPL-3.0, keine Werbung, kein Konto, die Daten bleiben auf dem Handy, solange du sie nicht selbst teilst.
+
+## Was du brauchst
+- **Android-Handy** ab Android 10.
+- **USB-KKL-Kabel mit FTDI-Chip (FT232R)**, oft als „VAG KKL 409.1 USB“ oder „VAG-COM 409.1 FTDI“
+  verkauft (USB-Kennung `0403:6001`). Kabel mit **CH340**- oder anderem Chip werden **nicht** erkannt.
+  Beim Kauf auf „FTDI“ bzw. „FT232RL“ in der Beschreibung achten.
+- **USB-OTG-Adapter** (USB-A-Buchse auf USB-C bzw. Micro-USB, passend zum Handy).
+- Ein Fahrzeug mit **K-Leitung** am OBD-Stecker, z. B. Passat 3BG / B5 und ähnliche VW-Konzernfahrzeuge
+  bis etwa Baujahr 2004. Reine CAN-Fahrzeuge (z. B. Passat 3C) funktionieren damit nicht.
+
+Die APK gibt es unter [Releases](../../releases/latest). Kabel einstecken, Zündung an, „Verbinden“ tippen.
+
 ## Was die App zusätzlich kann
 - Startet von selbst, wenn das KKL-Kabel eingesteckt wird (einmal „Immer öffnen“ wählen).
 - Läuft weiter, wenn das Display ausgeht oder eine andere App im Vordergrund ist (Benachrichtigung „Messung läuft“).
