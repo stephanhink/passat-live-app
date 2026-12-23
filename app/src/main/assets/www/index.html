@@ -156,6 +156,16 @@ function gpsCols(t) {
   return c;
 }
 
+// Kommen gerade keine Motorzeilen (Kombi-Abruf, neue Anmeldung), das GPS allein weiterschreiben.
+// Läuft über die Pausen des Pollers statt über einen Timer, weil Timer bei Display aus gebremst werden.
+// Im Stand nicht, sonst entstünden beim Parken Zeilen mit springender Position.
+if (APP) globalThis.passatIdle = () => {
+  const t = Date.now();
+  if (!poller || t - engineT < GPS_EVERY_MS) return;
+  const c = gpsCols(t);
+  if (c["GPS Tempo [km/h]"] >= 5) addRow({ t, quelle: "GPS", ...c });
+};
+
 function onEngine(t, row) {
   engine = row; engineT = t;
   tripStep(t, row);
