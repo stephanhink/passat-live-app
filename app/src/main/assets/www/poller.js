@@ -24,7 +24,7 @@ export class Poller {
     this.port = port;
     this.groups = opt.groups ?? [1, 11, 6, 3];
     this.kombiEverySec = opt.kombiEverySec ?? 120;
-    this.kombiMaxDelaySec = opt.kombiMaxDelaySec ?? 600; // bei Tempomat Kombi höchstens so lange aufschieben
+    this.kombiMaxDelaySec = opt.kombiMaxDelaySec ?? 300; // bei Tempomat Kombi (Öltemperatur) spätestens nach 5 min holen
     this.firstKombiSec = opt.firstKombiSec ?? 15;
     this.connOpt = opt.connOpt ?? {};
     this.onEngine = opt.onEngine ?? (() => {});   // (t, {"G001 Drehzahl": 860, ...})
@@ -56,7 +56,8 @@ export class Poller {
         fails = 0;
         this.onStatus("Verbunden: " + (conn.identification[0] ?? "Motor"), "ok");
         let groups = [...this.groups];
-        // Tempomat aktiv (G006 Wert 4 = 32): Das Steuergerät nimmt dann keine neue Anmeldung an.
+        // Tempomat aktiv (G006 Wert 4 = 32): Das Steuergerät nimmt eine neue Anmeldung dann manchmal
+        // erst verzögert an (Messfahrten 17.–20.12.2026: meist nach ca. 20 s, einmal nach 69 s).
         // Deshalb die Verbindung halten und den Kombi-Abruf aufschieben (höchstens kombiMaxDelaySec).
         const kombiDue = () => performance.now() >= nextKombi &&
           !(cruise && performance.now() - lastKombi < this.kombiMaxDelaySec * 1000);
