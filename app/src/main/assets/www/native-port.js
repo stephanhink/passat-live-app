@@ -20,6 +20,8 @@ export async function appSleep(ms) {
   for (;;) {
     const left = end - performance.now();
     if (left <= 0) return;
+    // Nur in längeren Pausen: Die 200-ms-Takte der 5-Baud-Anmeldung bleiben ungestört.
+    if (ms > 250) globalThis.passatIdle?.();
     window.PassatNative.pause(Math.max(1, Math.min(20, Math.ceil(left))));
     await yieldTask();
   }
