@@ -3,6 +3,9 @@
 import { Kw1281Connection, Kw1281Error, Kw1281Garbled, Kw1281Nak } from "./kw1281.js";
 import { decodeAny } from "./formeln.js";
 
+// In der Android-App ersetzt native-port.js das Warten (Timer werden bei Display aus gebremst).
+const sleep = ms => globalThis.passatSleep ? globalThis.passatSleep(ms) : new Promise(r => setTimeout(r, ms));
+
 const ACK = 0x09, NAK = 0x0a, FAULTS_READ = 0x07, FAULTS_CLEAR = 0x05, FAULTS_RESP = 0xfc;
 const BASIC = 0x28, BASIC_RESP = 0xf4, RAW_RESP = 0x02;
 const ADAPT_READ = 0x21, ADAPT_TEST = 0x22, ADAPT_SAVE = 0x2a, ADAPT_RESP = 0xe6, GROUP = 0x29, GROUP_RESP = 0xe7;
@@ -136,6 +139,16 @@ export class Diag {
     }
   }
 
+  /** Anderes Steuergerät anmelden: Leitung erst ruhen lassen, bei Misserfolg mit längerer Pause wiederholen. */
+  async #switchTo(addr) {
+    for (let i = 1; ; i++) {
+      await this.close();
+      await sleep(2500 * i);
+      try { await this.open(addr); return; }
+      catch (e) { if (i >= 4) throw e; this.log(`${hex2(addr)}: Versuch ${i} erfolglos (${e.message})`); }
+    }
+  }
+
   async #kombiTemps() {
     const v = await this.#tryGroup(0x17, 3);
     const n = i => parseFloat(String(v?.[i]?.text).replace(",", "."));
@@ -149,8 +162,23 @@ export class Diag {
    */
   async findOil(progress = () => {}, lastGroup = 255, tolerance = 3) {
     const kombi = [], all = [], temps = [];
-    const readKombi = async () => { progress("Lese Kombiinstrument", ""); kombi.push(await this.#kombiTemps()); await this.close(); };
+    let problem = null;
+    const readKombi = async () => { progress("Lese Kombiinstrument", ""); await this.#switchTo(0x17); kombi.push(await this.#kombiTemps()); };
     await readKombi();
+    // Ab hier gehen bei einem Fehler die schon gelesenen Werte nicht mehr verloren.
+    try { await this.#scanEngine({ kombi, all, temps, lastGroup, progress, readKombi }); }
+    catch (e) { problem = e.message; }
+    await this.close();
+    const oil = kombi.map(k => k.oil);
+    const fits = (v, a, b = a) => v >= Math.min(a, b) - tolerance && v <= Math.max(a, b) + tolerance;
+    for (const t of temps) t.hit = fits(t.first, oil[0], oil[1]) && (t.second == null || fits(t.second, oil[1], oil[2]));
+    // Liegen Öl und Kühlmittel dicht beieinander, kann ein Treffer auch das Kühlmittel sein.
+    const ambiguous = kombi.some(k => Math.abs(k.cool - k.oil) < 2 * tolerance);
+    return { kombi, temps, all, ambiguous, problem };
+  }
+
+  async #scanEngine({ kombi, all, temps, lastGroup, progress, readKombi }) {
+    await this.#switchTo(0x01);
     for (let g = 1; g <= lastGroup; g++) {
       progress(`Gruppe ${g} von ${lastGroup}`, `Öl laut Kombi: ${kombi[0].oil} °C`);
       const vals = await this.#tryGroup(0x01, g);
@@ -158,21 +186,14 @@ export class Diag {
       all.push({ group: g, text: vals.map(v => `${v.text} ${v.unit}`.trim()).join(" | ") });
       vals.forEach((v, i) => { if (v.unit === "°C") temps.push({ group: g, field: i + 1, first: parseFloat(String(v.text).replace(",", ".")) }); });
     }
-    await this.close();
     await readKombi();
+    await this.#switchTo(0x01);
     for (const g of [...new Set(temps.map(t => t.group))]) {
       progress(`Prüfe Gruppe ${g} noch einmal`, `Öl laut Kombi: ${kombi[1].oil} °C`);
       const vals = await this.#tryGroup(0x01, g);
       for (const t of temps) if (t.group === g) t.second = parseFloat(String(vals?.[t.field - 1]?.text).replace(",", "."));
     }
-    await this.close();
     await readKombi();
-    const oil = kombi.map(k => k.oil);
-    const fits = (v, a, b) => v >= Math.min(a, b) - tolerance && v <= Math.max(a, b) + tolerance;
-    for (const t of temps) t.hit = fits(t.first, oil[0], oil[1]) && fits(t.second, oil[1], oil[2]);
-    // Liegen Öl und Kühlmittel dicht beieinander, kann ein Treffer auch das Kühlmittel sein.
-    const ambiguous = kombi.some(k => Math.abs(k.cool - k.oil) < 2 * tolerance);
-    return { kombi, temps, all, ambiguous };
   }
 
   /** Grundeinstellung (VCDS Funktion 04): muss wiederholt gesendet werden, solange sie laufen soll. */

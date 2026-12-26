@@ -26,6 +26,10 @@ export class Poller {
     this.kombiEverySec = opt.kombiEverySec ?? 120;
     this.kombiMaxDelaySec = opt.kombiMaxDelaySec ?? 300; // bei Tempomat Kombi (Öltemperatur) spätestens nach 5 min holen
     this.firstKombiSec = opt.firstKombiSec ?? 15;
+    // Ab ca. 1950/min nimmt das Motorsteuergerät keine neue Anmeldung an (Messfahrten 17. und 26.12.2026),
+    // eine bestehende Verbindung läuft weiter. Darüber haben die Motorwerte Vorrang vor dem Kombi (Öltemperatur).
+    this.maxLoginRpm = opt.maxLoginRpm ?? 1900;
+    this.calmSec = opt.calmSec ?? 5;                    // so lange muss die Drehzahl vor dem Kombi-Abruf darunter liegen
     this.connOpt = opt.connOpt ?? {};
     this.onEngine = opt.onEngine ?? (() => {});   // (t, {"G001 Drehzahl": 860, ...})
     this.onKombi = opt.onKombi ?? (() => {});     // (t, {...})
@@ -44,6 +48,7 @@ export class Poller {
     let lastKombi = performance.now();
     let fails = 0;
     let cruise = false, postponed = false;
+    let rpm = 0, rising = false, calmSince = performance.now();
     while (this.running) {
       const conn = new Kw1281Connection(this.port, { ...this.connOpt, log: this.log });
       const tStart = performance.now();
@@ -59,10 +64,15 @@ export class Poller {
         // Tempomat aktiv (G006 Wert 4 = 32): Das Steuergerät nimmt eine neue Anmeldung dann manchmal
         // erst verzögert an (Messfahrten 17.–20.12.2026: meist nach ca. 20 s, einmal nach 69 s).
         // Deshalb die Verbindung halten und den Kombi-Abruf aufschieben (höchstens kombiMaxDelaySec).
-        const kombiDue = () => performance.now() >= nextKombi &&
+        // Bei hoher oder steigender Drehzahl ohne Höchstdauer aufschieben: Der Motor käme sonst nicht zurück.
+        const loginBlocked = () => rpm > this.maxLoginRpm || rising || performance.now() - calmSince < this.calmSec * 1000;
+        const kombiDue = () => performance.now() >= nextKombi && !loginBlocked() &&
           !(cruise && performance.now() - lastKombi < this.kombiMaxDelaySec * 1000);
         while (this.running && !kombiDue() && groups.length) {
-          if (cruise && performance.now() >= nextKombi && !postponed) { postponed = true; this.onEvent("Kombi verschoben", "Tempomat aktiv – Motorverbindung wird gehalten"); }
+          if ((cruise || rpm > this.maxLoginRpm) && performance.now() >= nextKombi && !postponed) {
+            postponed = true;
+            this.onEvent("Kombi verschoben", `${rpm > this.maxLoginRpm ? "Drehzahl hoch" : "Tempomat aktiv"} – Motorverbindung wird gehalten`);
+          }
           const row = {};
           for (const g of [...groups]) {
             try {
@@ -78,6 +88,12 @@ export class Poller {
           row["Diag Antwortzeit max [ms]"] = Math.round(s.max);
           row["Diag Antwortzeit Mittel [ms]"] = Math.round(s.avg * 10) / 10;
           rowsOk++;
+          const n = row["G001 Drehzahl [/min]"];
+          if (typeof n === "number") {
+            rising = rpm > 0 && n - rpm > 50;
+            if (n > this.maxLoginRpm) calmSince = performance.now();
+            rpm = n;
+          }
           if ("G006 Wert 4 []" in row) cruise = Math.round(row["G006 Wert 4 []"]) === 32;
           this.onEngine(Date.now(), row);
         }

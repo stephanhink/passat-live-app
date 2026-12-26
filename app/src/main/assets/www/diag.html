@@ -336,12 +336,13 @@ $("btnOil").onclick = () => run("Suche Öltemperatur", async dg => {
   let r;
   try { r = await dg.findOil((big, sub) => banner("yellow", big, sub)); }
   catch (e) { await dg.close(); throw e; }
-  const name = t => `Gruppe ${t.group}, Feld ${t.field}: ${t.first} °C, dann ${t.second} °C`;
+  const name = t => `Gruppe ${t.group}, Feld ${t.field}: ${t.first} °C${t.second == null ? "" : `, dann ${t.second} °C`}`;
   const hits = r.temps.filter(t => t.hit);
   const lines = [
     `Kombi Öl: ${r.kombi.map(k => k.oil).join(" / ")} °C, Kühlmittel: ${r.kombi.map(k => k.cool).join(" / ")} °C`,
     hits.length ? "Passt zur Öltemperatur:" : "Kein Feld passt zur Öltemperatur.", ...hits.map(name),
   ];
+  if (r.problem) lines.unshift("Suche unvollständig: " + r.problem, "");
   if (hits.length && r.ambiguous) lines.push("Achtung: Öl und Kühlmittel sind fast gleich warm, der Treffer ist nicht eindeutig. Bitte mit kälterem Motor wiederholen.");
   lines.push("", "Übrige Temperaturen:", ...r.temps.filter(t => !t.hit).map(name));
   if (APP) {
@@ -350,9 +351,9 @@ $("btnOil").onclick = () => run("Suche Öltemperatur", async dg => {
   }
   $("oilInfo").style.whiteSpace = "pre-line";
   $("oilInfo").textContent = lines.join("\n");
-  const clear = hits.length === 1 && !r.ambiguous;
-  banner(clear ? "green" : "yellow", hits.length ? (clear ? "Möglicher Treffer" : "Treffer nicht eindeutig") : "Nicht gefunden",
-    hits.map(t => `Gruppe ${t.group}, Feld ${t.field}`).join(" · ") || "Das Motorsteuergerät liefert sie offenbar nicht");
+  const clear = hits.length === 1 && !r.ambiguous && !r.problem;
+  banner(clear ? "green" : "yellow", r.problem ? "Suche unvollständig" : hits.length ? (clear ? "Möglicher Treffer" : "Treffer nicht eindeutig") : "Nicht gefunden",
+    hits.map(t => `Gruppe ${t.group}, Feld ${t.field}`).join(" · ") || (r.problem ? "Bisherige Werte stehen unten" : "Das Motorsteuergerät liefert sie offenbar nicht"));
   $("oilInfo").scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
 
