@@ -1,6 +1,6 @@
 // Abfrage-Schleife: Motor (01) laufend, alle kombiEverySec kurz das Kombiinstrument (17).
 // Gleiches Vorgehen wie PassatDiagCli "messen 1 11 3 8 6 --kombi 120".
-import { Kw1281Connection, Kw1281Nak } from "./kw1281.js";
+import { Kw1281Connection, Kw1281Garbled, Kw1281Nak } from "./kw1281.js";
 
 // In der Android-App ersetzt native-port.js das Warten (Timer werden bei Display aus gebremst).
 const sleep = ms => globalThis.passatSleep ? globalThis.passatSleep(ms) : new Promise(r => setTimeout(r, ms));
@@ -67,7 +67,7 @@ export class Poller {
           for (const g of [...groups]) {
             try {
               lastStep = `Gruppe ${g}`;
-              const vals = await conn.readGroup(g);
+              const vals = await this.#readGroupAgain(conn, g);
               vals.forEach((v, i) => { row[colName(g, i, ENGINE_FIELDS, v.unit)] = v.value ?? v.text; });
             } catch (e) {
               if (e instanceof Kw1281Nak) { groups = groups.filter(x => x !== g); this.log(`Gruppe ${g} nicht vorhanden`); }
@@ -112,6 +112,17 @@ export class Poller {
     this.onStatus("Gestoppt", "off");
   }
 
+  /** Gruppe lesen; kam ein Byte doppelt an, in derselben Sitzung bis zu zweimal wiederholen. */
+  async #readGroupAgain(conn, g) {
+    for (let i = 0; ; i++) {
+      try { return await conn.readGroup(g); }
+      catch (e) {
+        if (!(e instanceof Kw1281Garbled) || i >= 2) throw e;
+        this.onEvent("Übertragungsfehler abgefangen", `Gruppe ${g}: ${e.message}`);
+      }
+    }
+  }
+
   async readKombi() {
     const conn = new Kw1281Connection(this.port, { ...this.connOpt, log: this.log });
     try {
@@ -120,7 +131,7 @@ export class Poller {
       const row = {};
       for (const g of [1, 2, 3]) {
         try {
-          const vals = await conn.readGroup(g);
+          const vals = await this.#readGroupAgain(conn, g);
           vals.forEach((v, i) => { row[colName(g, i, KOMBI_FIELDS, v.unit)] = v.value ?? v.text; });
         } catch (e) { if (!(e instanceof Kw1281Nak)) throw e; }
       }
