@@ -1,6 +1,6 @@
 // Diagnose für den Passat 3BG über KW1281: Steuergeräte suchen, Fehlerspeicher lesen/löschen,
 // Messwertblöcke frei wählen, Service-Intervall zurücksetzen.
-import { Kw1281Connection, Kw1281Error } from "./kw1281.js";
+import { Kw1281Connection, Kw1281Error, Kw1281Garbled, Kw1281Nak } from "./kw1281.js";
 import { decodeAny } from "./formeln.js";
 
 const ACK = 0x09, NAK = 0x0a, FAULTS_READ = 0x07, FAULTS_CLEAR = 0x05, FAULTS_RESP = 0xfc;
@@ -123,6 +123,56 @@ export class Diag {
     const out = [];
     for (let i = 0; i + 2 < r.data.length; i += 3) out.push(decodeAny(r.data[i], r.data[i + 1], r.data[i + 2]));
     return out;
+  }
+
+  /** Gruppe lesen, doppelte Bytes wiederholen; null, wenn es die Gruppe nicht gibt. */
+  async #tryGroup(addr, group) {
+    for (let i = 0; ; i++) {
+      try { return await this.readGroup(addr, group); }
+      catch (e) {
+        if (e instanceof Kw1281Nak) return null;
+        if (!(e instanceof Kw1281Garbled) || i >= 2) throw e;
+      }
+    }
+  }
+
+  async #kombiTemps() {
+    const v = await this.#tryGroup(0x17, 3);
+    const n = i => parseFloat(String(v?.[i]?.text).replace(",", "."));
+    if (!Number.isFinite(n(2))) throw new Kw1281Error("Öltemperatur im Kombi nicht lesbar");
+    return { cool: n(0), oil: n(2) };
+  }
+
+  /**
+   * Sucht im Motorsteuergerät ein Feld, das der Öltemperatur des Kombis folgt. Liest nur.
+   * Zwei Durchgänge, davor, dazwischen und danach das Kombi: Ein Treffer muss beide Male passen.
+   */
+  async findOil(progress = () => {}, lastGroup = 255, tolerance = 3) {
+    const kombi = [], all = [], temps = [];
+    const readKombi = async () => { progress("Lese Kombiinstrument", ""); kombi.push(await this.#kombiTemps()); await this.close(); };
+    await readKombi();
+    for (let g = 1; g <= lastGroup; g++) {
+      progress(`Gruppe ${g} von ${lastGroup}`, `Öl laut Kombi: ${kombi[0].oil} °C`);
+      const vals = await this.#tryGroup(0x01, g);
+      if (!vals?.length) continue;
+      all.push({ group: g, text: vals.map(v => `${v.text} ${v.unit}`.trim()).join(" | ") });
+      vals.forEach((v, i) => { if (v.unit === "°C") temps.push({ group: g, field: i + 1, first: parseFloat(String(v.text).replace(",", ".")) }); });
+    }
+    await this.close();
+    await readKombi();
+    for (const g of [...new Set(temps.map(t => t.group))]) {
+      progress(`Prüfe Gruppe ${g} noch einmal`, `Öl laut Kombi: ${kombi[1].oil} °C`);
+      const vals = await this.#tryGroup(0x01, g);
+      for (const t of temps) if (t.group === g) t.second = parseFloat(String(vals?.[t.field - 1]?.text).replace(",", "."));
+    }
+    await this.close();
+    await readKombi();
+    const oil = kombi.map(k => k.oil);
+    const fits = (v, a, b) => v >= Math.min(a, b) - tolerance && v <= Math.max(a, b) + tolerance;
+    for (const t of temps) t.hit = fits(t.first, oil[0], oil[1]) && fits(t.second, oil[1], oil[2]);
+    // Liegen Öl und Kühlmittel dicht beieinander, kann ein Treffer auch das Kühlmittel sein.
+    const ambiguous = kombi.some(k => Math.abs(k.cool - k.oil) < 2 * tolerance);
+    return { kombi, temps, all, ambiguous };
   }
 
   /** Grundeinstellung (VCDS Funktion 04): muss wiederholt gesendet werden, solange sie laufen soll. */

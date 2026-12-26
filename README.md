@@ -59,6 +59,7 @@ Für Updates ohne Deinstallation braucht es einen festen Signierschlüssel in de
 - Steuergeräte suchen: Teilenummer, Bezeichnung, Codierung, Betriebsnummer und Anzahl der Fehler.
 - Fehlerspeicher lesen und löschen (mit Klartexten, VAG- und OBD-Codes).
 - Messwertblöcke 0–255 jedes Steuergeräts live ansehen.
+- Öltemperatur suchen: vergleicht alle Messwertgruppen des Motorsteuergeräts mit der Öltemperatur im Kombi (liest nur).
 - Service-Intervall zurücksetzen (Kombi, Anpassungskanal 02 → 0, mit Sicherheitsabfrage).
 - Fehlerverlauf: jede Abfrage (auch vor dem Löschen) wird gespeichert, als Datei abgelegt und kann geteilt werden.
 

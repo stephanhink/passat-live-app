@@ -36,7 +36,7 @@ function raw(formula, NWb, MWb) {
   case 0x1c: return [MW - NW, "N/A"];
   case 0x1d: return [((MW < NW) ? 1 : 2), "Map1/Map2"];
   case 0x1e: return [MW * NW * 1 / 12, "\u00b0"];
-  case 0x1f: return [MW * NW * 1 / 2560, "N/A"];
+  case 0x1f: return [MW * NW * 1 / 2560, "\u00b0C"];
   case 0x20: return [ToSigned(MW), "N/A"];
   case 0x21: return [(MW / NW) * 100, "%"];
   case 0x22: return [(MW - 128) * NW * 0.01, "KW"];

@@ -57,6 +57,13 @@
 
   <div id="panel"></div>
 
+  <h2>Öltemperatur im Motorsteuergerät</h2>
+  <div class="card">
+    <div class="s">Prüft alle Messwertgruppen des Motorsteuergeräts und vergleicht sie mit der Öltemperatur im Kombi. Liest nur, ändert nichts. Dauert ein paar Minuten. Nur geparkt im Freien, Motor im Leerlauf. Am besten, wenn Öl und Kühlmittel noch deutlich verschieden warm sind.</div>
+    <div class="row"><button class="primary" id="btnOil">Öltemperatur suchen</button></div>
+    <div class="s" id="oilInfo"></div>
+  </div>
+
   <h2>Klimaanlage</h2>
   <div class="card warn">
     <div class="t">Klimaklappen kalibrieren (Grundeinstellung)</div>
@@ -322,6 +329,32 @@ async function stopLive() {
   for (let i = 0; i < 40 && live; i++) await new Promise(r => setTimeout(r, 50));
   live = null;
 }
+
+// ------------------------------------------------------------ Öltemperatur im Motorsteuergerät suchen
+$("btnOil").onclick = () => run("Suche Öltemperatur", async dg => {
+  $("oilInfo").textContent = "";
+  let r;
+  try { r = await dg.findOil((big, sub) => banner("yellow", big, sub)); }
+  catch (e) { await dg.close(); throw e; }
+  const name = t => `Gruppe ${t.group}, Feld ${t.field}: ${t.first} °C, dann ${t.second} °C`;
+  const hits = r.temps.filter(t => t.hit);
+  const lines = [
+    `Kombi Öl: ${r.kombi.map(k => k.oil).join(" / ")} °C, Kühlmittel: ${r.kombi.map(k => k.cool).join(" / ")} °C`,
+    hits.length ? "Passt zur Öltemperatur:" : "Kein Feld passt zur Öltemperatur.", ...hits.map(name),
+  ];
+  if (hits.length && r.ambiguous) lines.push("Achtung: Öl und Kühlmittel sind fast gleich warm, der Treffer ist nicht eindeutig. Bitte mit kälterem Motor wiederholen.");
+  lines.push("", "Übrige Temperaturen:", ...r.temps.filter(t => !t.hit).map(name));
+  if (APP) {
+    const p = window.PassatNative.saveText("Passat_Oelsuche.txt", [...lines, "", "Alle Gruppen (erster Durchgang):", ...r.all.map(a => `${a.group}: ${a.text}`)].join("\n"));
+    if (p) lines.push("", "Gespeichert: " + p);
+  }
+  $("oilInfo").style.whiteSpace = "pre-line";
+  $("oilInfo").textContent = lines.join("\n");
+  const clear = hits.length === 1 && !r.ambiguous;
+  banner(clear ? "green" : "yellow", hits.length ? (clear ? "Möglicher Treffer" : "Treffer nicht eindeutig") : "Nicht gefunden",
+    hits.map(t => `Gruppe ${t.group}, Feld ${t.field}`).join(" · ") || "Das Motorsteuergerät liefert sie offenbar nicht");
+  $("oilInfo").scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
 
 // ------------------------------------------------------------ Grundeinstellung Klimaklappen
 $("btnKlima").onclick = () => run("Kalibriere Klimaklappen", async dg => {

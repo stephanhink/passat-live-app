@@ -4,6 +4,8 @@
 
 export class Kw1281Error extends Error {}
 export class Kw1281Nak extends Kw1281Error {}
+/** Antwort unbrauchbar, die Sitzung läuft aber weiter: Anfrage einfach wiederholen. */
+export class Kw1281Garbled extends Kw1281Error {}
 
 const ACK = 0x09, NAK = 0x0a, END = 0x06, READ_GROUP = 0x29, GROUP_RESP = 0xe7, GROUP_RAW = 0x02, ASCII = 0xf6;
 
@@ -116,7 +118,16 @@ export class Kw1281Connection {
       await this.#writeEcho(~b & 0xff);
     }
     const end = await this.#read("Blockende");
-    if (end !== 0x03) throw new Kw1281Error(`Falsches Blockende ${hex(end)}`);
+    if (end !== 0x03) {
+      // Ein Byte kam doppelt an, "end" ist deshalb das letzte Datenbyte (Messfahrt 26.12.2026: 8 von 8
+      // Fällen). Quittieren und das echte Blockende abholen, dann bleibt die Sitzung bestehen.
+      // Eine neue Anmeldung nimmt das Motorsteuergerät bei hoher Drehzahl nicht an.
+      const expected = (this.counter + 1) & 0xff;
+      await this.#writeEcho(~end & 0xff);
+      if (await this.#read("Blockende") !== 0x03) throw new Kw1281Error(`Falsches Blockende ${hex(end)}`);
+      this.counter = expected;
+      throw new Kw1281Garbled(`Doppeltes Byte im Block (statt Blockende ${hex(end)})`);
+    }
     this.counter = body[0];
     return { counter: body[0], title: body[1], data: body.slice(2) };
   }
