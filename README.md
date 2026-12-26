@@ -43,6 +43,7 @@ Die APK gibt es unter [Releases](../../releases/latest). Kabel einstecken, Zünd
 - Läuft weiter, wenn das Display ausgeht oder eine andere App im Vordergrund ist (Benachrichtigung „Messung läuft“).
 - Speichert alle Fahrten eines Tages in eine CSV `Download/Passat/Fahrt_JJJJ-MM-TT.csv` (laufend, wenn die K-Leitung ruht, und beim Trennen). Nach einem Neustart der App läuft die Aufzeichnung im selben Tag weiter; am nächsten Tag beginnt beim Start automatisch eine neue Datei.
 - Schreibt alle 5 s die GPS-Position des Handys mit (Spalten `GPS Breite/Länge/Höhe/Tempo/Richtung/Genauigkeit/Alter` in der Motorzeile; während die App das Kombi abfragt oder den Motor neu anmeldet, als eigene Zeile `GPS`). Dafür beim ersten Start den Standort erlauben, am besten „Immer erlauben“.
+- Motorwerte haben bei hoher Drehzahl Vorrang: Über 1900/min holt die App keine Kombi-Werte (Öltemperatur, Tank, Außentemperatur), weil das Motorsteuergerät danach keine neue Anmeldung annimmt. Sobald die Drehzahl etwa 5 s darunter liegt, werden sie nachgeholt.
 
 ## Aufbau
 - `app/src/main/assets/www/` – das Dashboard (HTML/JS). `native-port.js` ersetzt WebUSB durch die App-Brücke.
